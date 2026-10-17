@@ -8,6 +8,7 @@ import {
 } from '@/features/Viewer/config';
 import { getCurrentCameraState, setViewerProjection } from '@/features/Viewer/utils/viewerDefaults';
 import { applyViewerDisplaySettings } from '@/features/Viewer/utils/viewerDisplaySettings';
+import { disposeLocalRelief } from '@/features/Viewer/utils/localRelief';
 import {
     applyPotreeBackgroundTheme,
     configurePotreeBackgroundTexture,
@@ -142,6 +143,7 @@ function removeSceneObject(value: unknown) {
 }
 
 function disposePointCloud(pointcloud: LoadPointCloudResult['pointcloud'], PotreeLib: Potree) {
+    disposeLocalRelief(pointcloud);
     pointcloud.pcoGeometry.disposed = true;
     pointcloud.pcoGeometry.loader?.dispose();
 

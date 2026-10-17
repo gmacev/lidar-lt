@@ -43,7 +43,8 @@
         "type-check": "tsc -b --noEmit",
         "check:circular": "dpdm --circular --no-warning --no-tree src/main.tsx",
         "check:unused": "knip",
-        "check:all": "npm run type-check && npm run lint && npm run check:circular && npm run check:unused && npm run test:e2e",
+        "test:local-relief": "tsx --tsconfig tsconfig.app.json --test tests/local-relief-lifecycle.test.mjs tests/local-relief-settings.test.mjs tests/local-relief-shader.test.mjs tests/local-relief.test.mjs tests/potree-texture-upload.test.mjs tests/slrm-model.test.mjs tests/slrm-worker.test.mjs",
+        "check:all": "npm run type-check && npm run lint && npm run check:circular && npm run check:unused && npm run test:local-relief && npm run test:e2e",
         "preview": "vite preview",
         "serve": "npm run build && vite preview"
     },

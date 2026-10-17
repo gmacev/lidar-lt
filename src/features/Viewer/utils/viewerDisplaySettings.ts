@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { setLocalReliefSettings } from './localRelief';
 import type { PointCloud, Potree, PotreeViewer } from '@/common/types/potree';
 import {
     configureMaterialForElevation,
     configureMaterialForIntensity,
+    configureMaterialForLocalRelief,
     DEFAULT_HIDDEN_CLASSES,
     EDL_DEFAULTS,
     getDefaultPointBudget,
@@ -39,6 +41,8 @@ export const CLASSIFICATION_DISPLAY_ORDER = [
 
 const VIEWER_DISPLAY_SETTING_KEYS = [
     'colorMode',
+    'lrRadius',
+    'lrRange',
     'intensityMax',
     'ig',
     'ib',
@@ -67,6 +71,8 @@ const VIEWER_DISPLAY_SETTING_KEYS = [
 
 const viewerDisplaySettingsPick = {
     colorMode: true,
+    lrRadius: true,
+    lrRange: true,
     intensityMax: true,
     ig: true,
     ib: true,
@@ -194,9 +200,19 @@ function getElevationRange(settings: ViewerDisplaySettings): [number, number] | 
 function applyPointCloudColor(
     pointcloud: PointCloud,
     PotreeLib: Potree,
-    settings: ViewerDisplaySettings
+    settings: ViewerDisplaySettings,
+    viewer: PotreeViewer
 ) {
     const colorMode = settings.colorMode ?? 'elevation';
+
+    if (colorMode === 'local-relief') {
+        configureMaterialForLocalRelief(pointcloud, {
+            palette: settings.ep,
+            getCamera: () => viewer.scene.getActiveCamera(),
+        });
+        setLocalReliefSettings(pointcloud, settings.lrRadius ?? 10, settings.lrRange ?? 0.5);
+        return;
+    }
 
     if (colorMode === 'intensity') {
         configureMaterialForIntensity(pointcloud, PotreeLib);
@@ -289,7 +305,7 @@ export function applyViewerDisplaySettings(
     const PotreeLib: Potree | undefined = window.Potree;
     if (PotreeLib) {
         for (const pointcloud of viewer.scene.pointclouds) {
-            applyPointCloudColor(pointcloud, PotreeLib, settings);
+            applyPointCloudColor(pointcloud, PotreeLib, settings, viewer);
             applyPointCloudAppearance(pointcloud, PotreeLib, settings);
         }
     }

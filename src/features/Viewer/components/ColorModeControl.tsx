@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { HelpHint } from '@/common/components';
 import type { PotreeViewer, Potree } from '@/common/types/potree';
 import {
     configureMaterialForElevation,
     configureMaterialForIntensity,
+    configureMaterialForLocalRelief,
     getAutoElevationRange,
     POINT_APPEARANCE_DEFAULTS,
     setElevationPalette,
@@ -13,6 +15,7 @@ import {
 } from '@/features/Viewer/config';
 import type { ViewerState } from '@/features/Viewer/config/viewerConfig';
 import { useCommittedRange } from '@/features/Viewer/hooks/useCommittedRange';
+import { setLocalReliefSettings, type LocalReliefStatus } from '../utils/localRelief';
 
 type ElevationRangeMode = 'auto' | 'manual';
 
@@ -74,6 +77,9 @@ export function ColorModeControl({ viewerRef, initialState, updateUrl }: ColorMo
     const [intensityMax, setIntensityMax] = useState(initialState.intensityMax ?? 10000);
     const [intensityGamma, setIntensityGamma] = useState(initialState.ig ?? 1);
     const [intensityBrightness, setIntensityBrightness] = useState(initialState.ib ?? 0);
+    const [localStatus, setLocalStatus] = useState<LocalReliefStatus>('loading');
+    const [localRadius, setLocalRadius] = useState(initialState.lrRadius ?? 10);
+    const [localRange, setLocalRange] = useState(initialState.lrRange ?? 0.5);
     const hasInitialManualRange =
         typeof initialState.elevationMin === 'number' &&
         typeof initialState.elevationMax === 'number' &&
@@ -95,6 +101,12 @@ export function ColorModeControl({ viewerRef, initialState, updateUrl }: ColorMo
     );
     const commitIntensityMax = useCommittedRange(intensityMax, (value) =>
         updateUrl({ intensityMax: value })
+    );
+    const commitLocalRadius = useCommittedRange(localRadius, (value) =>
+        updateUrl({ lrRadius: value })
+    );
+    const commitLocalRange = useCommittedRange(localRange, (value) =>
+        updateUrl({ lrRange: value })
     );
     const commitIntensityGamma = useCommittedRange(intensityGamma, (value) =>
         updateUrl({ ig: value })
@@ -126,6 +138,11 @@ export function ColorModeControl({ viewerRef, initialState, updateUrl }: ColorMo
                         : undefined,
                 palette: elevationPalette,
             });
+        } else if (mode === 'local-relief') {
+            configureMaterialForLocalRelief(pointcloud, {
+                palette: elevationPalette,
+                getCamera: () => viewer.scene.getActiveCamera(),
+            });
         } else if (mode === 'intensity') {
             configureMaterialForIntensity(pointcloud, PotreeLib);
             // Apply current intensity tuning
@@ -141,7 +158,11 @@ export function ColorModeControl({ viewerRef, initialState, updateUrl }: ColorMo
         pointcloud.material.needsUpdate = true;
 
         setColorMode(mode);
-        updateUrl({ colorMode: mode });
+        updateUrl(
+            mode === 'local-relief'
+                ? { colorMode: mode, lrRadius: localRadius, lrRange: localRange }
+                : { colorMode: mode }
+        );
     };
 
     const handleElevationPaletteChange = (palette: ElevationPalette) => {
@@ -156,6 +177,19 @@ export function ColorModeControl({ viewerRef, initialState, updateUrl }: ColorMo
 
         updateUrl({ ep: palette });
     };
+
+    useEffect(() => {
+        if (colorMode !== 'local-relief') return;
+        const sync = () => {
+            for (const cloud of viewerRef.current?.scene.pointclouds ?? [])
+                setLocalReliefSettings(cloud, localRadius, localRange);
+            const pointcloud = viewerRef.current?.scene.pointclouds[0];
+            if (pointcloud) setLocalStatus(pointcloud.material.localReliefStatus ?? 'loading');
+        };
+        sync();
+        const timer = setInterval(sync, 200);
+        return () => clearInterval(timer);
+    }, [colorMode, viewerRef, localRadius, localRange]);
 
     useEffect(() => {
         if (colorMode !== 'elevation') return;
@@ -486,152 +520,258 @@ export function ColorModeControl({ viewerRef, initialState, updateUrl }: ColorMo
                 >
                     {t('colorMode.intensity')}
                 </button>
+                <button
+                    data-testid="viewer-color-mode-local-relief"
+                    className={buttonClass('local-relief')}
+                    onClick={() => handleModeChange('local-relief')}
+                >
+                    {t('colorMode.localRelief')}
+                </button>
             </div>
 
-            {colorMode === 'elevation' && elevationRange && (
+            {(colorMode === 'local-relief' || (colorMode === 'elevation' && elevationRange)) && (
                 <div className="mt-2 flex flex-col gap-2 border-t border-white/10 pt-2">
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-white/70">{t('colorMode.heightRange')}</span>
-                        <div className="flex rounded border border-white/10 bg-black/20 p-0.5">
-                            {(['auto', 'manual'] as const).map((mode) => (
-                                <button
-                                    key={mode}
-                                    data-testid={`viewer-elevation-range-mode-${mode}`}
-                                    type="button"
-                                    onClick={() => handleElevationModeChange(mode)}
-                                    className={`rounded px-2 py-0.5 text-[10px] font-medium transition-all ${
-                                        elevationRangeMode === mode
-                                            ? 'bg-laser-green/20 text-laser-green'
-                                            : 'text-white/50 hover:text-white/80'
-                                    }`}
-                                >
-                                    {t(`colorMode.${mode}`)}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                        <div
-                            className="h-3 rounded-full"
-                            style={{ background: ELEVATION_PALETTE_GRADIENTS[elevationPalette] }}
-                        />
-                        <div className="flex items-center justify-between text-[10px] text-white/55">
-                            <span>{formatElevation(elevationRange.range[0])}</span>
-                            <span>
-                                {formatElevation(
-                                    (elevationRange.range[0] + elevationRange.range[1]) / 2
-                                )}
-                            </span>
-                            <span data-testid="viewer-elevation-range-max">
-                                {formatElevation(elevationRange.range[1])}
-                            </span>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                        <span className="text-xs text-white/70">{t('colorMode.palette')}</span>
-                        <div className="grid grid-cols-3 gap-1">
-                            {ELEVATION_PALETTES.map((palette) => (
-                                <button
-                                    key={palette}
-                                    data-testid={`viewer-elevation-palette-${palette}`}
-                                    type="button"
-                                    onClick={() => handleElevationPaletteChange(palette)}
-                                    className={`rounded border px-2 py-1 text-[10px] font-medium transition-all ${
-                                        elevationPalette === palette
-                                            ? 'border-laser-green bg-laser-green/20 text-laser-green'
-                                            : 'border-white/15 text-white/55 hover:border-white/35 hover:text-white/80'
-                                    }`}
-                                >
-                                    {t(`colorMode.palettes.${palette}`)}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {elevationRangeMode === 'manual' && (
-                        <div className="flex flex-col gap-2">
-                            <div className="relative h-8">
-                                <div
-                                    className="relative h-full touch-none"
-                                    onPointerCancel={handleElevationTrackPointerEnd}
-                                    onPointerDown={handleElevationTrackPointerDown}
-                                    onPointerMove={handleElevationTrackPointerMove}
-                                    onPointerUp={handleElevationTrackPointerEnd}
-                                >
-                                    <div
-                                        className="viewer-range-track absolute left-0 right-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-white/15"
-                                        style={{
-                                            background: `linear-gradient(to right, var(--viewer-double-range-inactive-border) 0%, var(--viewer-double-range-inactive-border) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active-border) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active-border) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive-border) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive-border) 100%)`,
-                                        }}
-                                    >
-                                        <div
-                                            className="absolute inset-px rounded-full"
-                                            style={{
-                                                background: `linear-gradient(to right, var(--viewer-double-range-inactive) 0%, var(--viewer-double-range-inactive) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive) 100%)`,
-                                            }}
-                                        />
-                                    </div>
-                                    <button
-                                        data-testid="viewer-elevation-min"
-                                        aria-label={t('colorMode.min')}
-                                        type="button"
-                                        role="slider"
-                                        aria-valuemax={elevationRange.bounds[1]}
-                                        aria-valuemin={elevationRange.bounds[0]}
-                                        aria-valuenow={elevationRange.range[0]}
-                                        aria-valuetext={formatElevation(elevationRange.range[0])}
-                                        onBlur={commitElevationRangeUrl}
-                                        onKeyDown={(event) => handleElevationThumbKeyDown(0, event)}
-                                        onPointerDown={(event) =>
-                                            handleElevationThumbPointerDown(0, event)
-                                        }
-                                        className="viewer-range-thumb absolute top-1/2 size-[20px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-full border-2 border-white/90 bg-[#676774] transition-colors hover:bg-[#4f4f5f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-laser-green/70"
-                                        style={{
-                                            left: elevationThumbLeft(elevationRange.range[0]),
-                                        }}
-                                    />
-                                    <button
-                                        data-testid="viewer-elevation-max"
-                                        aria-label={t('colorMode.max')}
-                                        type="button"
-                                        role="slider"
-                                        aria-valuemax={elevationRange.bounds[1]}
-                                        aria-valuemin={elevationRange.bounds[0]}
-                                        aria-valuenow={elevationRange.range[1]}
-                                        aria-valuetext={formatElevation(elevationRange.range[1])}
-                                        onBlur={commitElevationRangeUrl}
-                                        onKeyDown={(event) => handleElevationThumbKeyDown(1, event)}
-                                        onPointerDown={(event) =>
-                                            handleElevationThumbPointerDown(1, event)
-                                        }
-                                        className="viewer-range-thumb absolute top-1/2 size-[20px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-full border-2 border-white/90 bg-[#676774] transition-colors hover:bg-[#4f4f5f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-laser-green/70"
-                                        style={{
-                                            left: elevationThumbLeft(elevationRange.range[1]),
-                                        }}
-                                    />
+                    {colorMode === 'local-relief' && (
+                        <>
+                            {localStatus === 'unavailable' && (
+                                <p role="status" className="text-[10px] text-white/70">
+                                    {t(`colorMode.localReliefStatus.${localStatus}`)}
+                                </p>
+                            )}
+                        </>
+                    )}
+                    {colorMode === 'elevation' && elevationRange && (
+                        <>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs text-white/70">
+                                    {t('colorMode.heightRange')}
+                                </span>
+                                <div className="flex rounded border border-white/10 bg-black/20 p-0.5">
+                                    {(['auto', 'manual'] as const).map((mode) => (
+                                        <button
+                                            key={mode}
+                                            data-testid={`viewer-elevation-range-mode-${mode}`}
+                                            type="button"
+                                            onClick={() => handleElevationModeChange(mode)}
+                                            className={`rounded px-2 py-0.5 text-[10px] font-medium transition-all ${
+                                                elevationRangeMode === mode
+                                                    ? 'bg-laser-green/20 text-laser-green'
+                                                    : 'text-white/50 hover:text-white/80'
+                                            }`}
+                                        >
+                                            {t(`colorMode.${mode}`)}
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
 
-                            <div className="flex items-center justify-between gap-2 text-[10px] text-white/55">
-                                <span>
-                                    {t('colorMode.min')}: {formatElevation(elevationRange.range[0])}
-                                </span>
-                                <button
-                                    data-testid="viewer-elevation-range-reset"
-                                    type="button"
-                                    onClick={handleResetElevationRange}
-                                    className="rounded border border-white/10 px-2 py-0.5 text-white/50 transition-colors hover:border-laser-green/40 hover:text-laser-green"
-                                >
-                                    {t('colorMode.reset')}
-                                </button>
-                                <span>
-                                    {t('colorMode.max')}: {formatElevation(elevationRange.range[1])}
-                                </span>
+                            <div className="flex flex-col gap-1.5">
+                                <div
+                                    className="h-3 rounded-full"
+                                    style={{
+                                        background: ELEVATION_PALETTE_GRADIENTS[elevationPalette],
+                                    }}
+                                />
+                                <div className="flex items-center justify-between text-[10px] text-white/55">
+                                    <span>{formatElevation(elevationRange.range[0])}</span>
+                                    <span>
+                                        {formatElevation(
+                                            (elevationRange.range[0] + elevationRange.range[1]) / 2
+                                        )}
+                                    </span>
+                                    <span data-testid="viewer-elevation-range-max">
+                                        {formatElevation(elevationRange.range[1])}
+                                    </span>
+                                </div>
+                            </div>
+                        </>
+                    )}
+                    {colorMode === 'local-relief' && (
+                        <div className="flex flex-col gap-1">
+                            <div
+                                className="h-3 rounded-full"
+                                style={{ background: 'linear-gradient(to right, #000, #fff)' }}
+                            />
+                            <div className="mb-8 flex justify-between text-[10px] text-white/55">
+                                <span>−{Number(localRange.toFixed(2))} m</span>
+                                <span>0</span>
+                                <span>+{Number(localRange.toFixed(2))} m</span>
+                            </div>
+                            <div className="flex flex-col gap-2 text-xs text-white/70">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="flex items-center gap-1.5">
+                                        {t('colorMode.localRadius')}
+                                        <HelpHint
+                                            ariaLabel={t('colorMode.localRadiusHelpAria')}
+                                            title={t('colorMode.localRadius')}
+                                        >
+                                            {t('colorMode.localRadiusHelp')}
+                                        </HelpHint>
+                                    </span>
+                                    <span className="whitespace-nowrap text-laser-green">
+                                        {localRadius} m
+                                    </span>
+                                </div>
+                                <input
+                                    data-testid="viewer-local-relief-radius"
+                                    aria-label={t('colorMode.localRadius')}
+                                    type="range"
+                                    min="0"
+                                    max="50"
+                                    step="1"
+                                    value={localRadius}
+                                    onChange={(event) => setLocalRadius(Number(event.target.value))}
+                                    {...commitLocalRadius}
+                                    className="w-full accent-laser-green"
+                                />
+                            </div>
+                            <div className="mt-2 flex flex-col gap-2 text-xs text-white/70">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="flex items-center gap-1.5">
+                                        {t('colorMode.localRange')}
+                                        <HelpHint
+                                            ariaLabel={t('colorMode.localRangeHelpAria')}
+                                            title={t('colorMode.localRange')}
+                                        >
+                                            {t('colorMode.localRangeHelp')}
+                                        </HelpHint>
+                                    </span>
+                                    <span className="whitespace-nowrap text-laser-green">
+                                        ±{Number(localRange.toFixed(2))} m
+                                    </span>
+                                </div>
+                                <input
+                                    data-testid="viewer-local-relief-range"
+                                    aria-label={t('colorMode.localRange')}
+                                    type="range"
+                                    min="0.1"
+                                    max="2"
+                                    step="0.05"
+                                    value={localRange}
+                                    onChange={(event) => setLocalRange(Number(event.target.value))}
+                                    {...commitLocalRange}
+                                    className="w-full accent-laser-green"
+                                />
                             </div>
                         </div>
                     )}
+                    {colorMode === 'elevation' && (
+                        <div className="flex flex-col gap-1">
+                            <span className="text-xs text-white/70">{t('colorMode.palette')}</span>
+                            <div className="grid grid-cols-3 gap-1">
+                                {ELEVATION_PALETTES.map((palette) => (
+                                    <button
+                                        key={palette}
+                                        data-testid={`viewer-elevation-palette-${palette}`}
+                                        type="button"
+                                        onClick={() => handleElevationPaletteChange(palette)}
+                                        className={`rounded border px-2 py-1 text-[10px] font-medium transition-all ${
+                                            elevationPalette === palette
+                                                ? 'border-laser-green bg-laser-green/20 text-laser-green'
+                                                : 'border-white/15 text-white/55 hover:border-white/35 hover:text-white/80'
+                                        }`}
+                                    >
+                                        {t(`colorMode.palettes.${palette}`)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {colorMode === 'elevation' &&
+                        elevationRange &&
+                        elevationRangeMode === 'manual' && (
+                            <div className="flex flex-col gap-2">
+                                <div className="relative h-8">
+                                    <div
+                                        className="relative h-full touch-none"
+                                        onPointerCancel={handleElevationTrackPointerEnd}
+                                        onPointerDown={handleElevationTrackPointerDown}
+                                        onPointerMove={handleElevationTrackPointerMove}
+                                        onPointerUp={handleElevationTrackPointerEnd}
+                                    >
+                                        <div
+                                            className="viewer-range-track absolute left-0 right-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-white/15"
+                                            style={{
+                                                background: `linear-gradient(to right, var(--viewer-double-range-inactive-border) 0%, var(--viewer-double-range-inactive-border) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active-border) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active-border) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive-border) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive-border) 100%)`,
+                                            }}
+                                        >
+                                            <div
+                                                className="absolute inset-px rounded-full"
+                                                style={{
+                                                    background: `linear-gradient(to right, var(--viewer-double-range-inactive) 0%, var(--viewer-double-range-inactive) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active) ${elevationRangePercent(elevationRange.range[0])}%, var(--viewer-double-range-active) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive) ${elevationRangePercent(elevationRange.range[1])}%, var(--viewer-double-range-inactive) 100%)`,
+                                                }}
+                                            />
+                                        </div>
+                                        <button
+                                            data-testid="viewer-elevation-min"
+                                            aria-label={t('colorMode.min')}
+                                            type="button"
+                                            role="slider"
+                                            aria-valuemax={elevationRange.bounds[1]}
+                                            aria-valuemin={elevationRange.bounds[0]}
+                                            aria-valuenow={elevationRange.range[0]}
+                                            aria-valuetext={formatElevation(
+                                                elevationRange.range[0]
+                                            )}
+                                            onBlur={commitElevationRangeUrl}
+                                            onKeyDown={(event) =>
+                                                handleElevationThumbKeyDown(0, event)
+                                            }
+                                            onPointerDown={(event) =>
+                                                handleElevationThumbPointerDown(0, event)
+                                            }
+                                            className="viewer-range-thumb absolute top-1/2 size-[20px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-full border-2 border-white/90 bg-[#676774] transition-colors hover:bg-[#4f4f5f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-laser-green/70"
+                                            style={{
+                                                left: elevationThumbLeft(elevationRange.range[0]),
+                                            }}
+                                        />
+                                        <button
+                                            data-testid="viewer-elevation-max"
+                                            aria-label={t('colorMode.max')}
+                                            type="button"
+                                            role="slider"
+                                            aria-valuemax={elevationRange.bounds[1]}
+                                            aria-valuemin={elevationRange.bounds[0]}
+                                            aria-valuenow={elevationRange.range[1]}
+                                            aria-valuetext={formatElevation(
+                                                elevationRange.range[1]
+                                            )}
+                                            onBlur={commitElevationRangeUrl}
+                                            onKeyDown={(event) =>
+                                                handleElevationThumbKeyDown(1, event)
+                                            }
+                                            onPointerDown={(event) =>
+                                                handleElevationThumbPointerDown(1, event)
+                                            }
+                                            className="viewer-range-thumb absolute top-1/2 size-[20px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-full border-2 border-white/90 bg-[#676774] transition-colors hover:bg-[#4f4f5f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-laser-green/70"
+                                            style={{
+                                                left: elevationThumbLeft(elevationRange.range[1]),
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 text-[10px] text-white/55">
+                                    <span>
+                                        {t('colorMode.min')}:{' '}
+                                        {formatElevation(elevationRange.range[0])}
+                                    </span>
+                                    <button
+                                        data-testid="viewer-elevation-range-reset"
+                                        type="button"
+                                        onClick={handleResetElevationRange}
+                                        className="rounded border border-white/10 px-2 py-0.5 text-white/50 transition-colors hover:border-laser-green/40 hover:text-laser-green"
+                                    >
+                                        {t('colorMode.reset')}
+                                    </button>
+                                    <span>
+                                        {t('colorMode.max')}:{' '}
+                                        {formatElevation(elevationRange.range[1])}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
                 </div>
             )}
 

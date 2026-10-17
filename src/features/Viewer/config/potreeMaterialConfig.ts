@@ -4,6 +4,7 @@
  */
 
 import type { PointCloud, Potree, PotreeGeometry } from '@/common/types/potree';
+import type { Camera } from 'three';
 
 interface PointCloudWithBaseRange extends PointCloud {
     _baseElevationRange?: [number, number];
@@ -18,6 +19,7 @@ import {
     type ElevationPalette,
 } from './viewerConfig';
 import { createElevationGradient } from '@/features/Viewer/config/elevationPalettes.ts';
+import { configureLocalRelief } from '../utils/localRelief';
 
 const HIGH_ELEVATION_TAIL_START_MIN = 0.75;
 const HIGH_ELEVATION_TAIL_START_MAX = 0.94;
@@ -135,8 +137,20 @@ export function setElevationPalette(pointcloud: PointCloud, palette: ElevationPa
     pointcloud.material.gradient = createElevationGradient(
         window.THREE,
         palette,
-        pc._elevationTopTailStart ?? 1
+        pointcloud.material.activeAttributeName === 'local-relief'
+            ? 1
+            : (pc._elevationTopTailStart ?? 1)
     );
+    pointcloud.material.needsUpdate = true;
+}
+
+export function configureMaterialForLocalRelief(
+    pointcloud: PointCloud,
+    options: { palette?: ElevationPalette; getCamera?: () => Camera } = {}
+) {
+    pointcloud.material.activeAttributeName = 'local-relief';
+    setElevationPalette(pointcloud, options.palette ?? POINT_APPEARANCE_DEFAULTS.elevationPalette);
+    configureLocalRelief(pointcloud, options.getCamera);
     pointcloud.material.needsUpdate = true;
 }
 

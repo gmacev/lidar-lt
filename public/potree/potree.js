@@ -57634,6 +57634,22 @@ uniform vec3 uColor;
 uniform float uOpacity;
 
 uniform vec2 elevationRange;
+// Local terrain heights are stored in cloud coordinates, before exaggeration.
+#ifdef color_type_local_relief
+uniform sampler2D localReliefMap;
+uniform float localReliefRange;
+uniform vec4 localReliefBounds;
+uniform vec2 localReliefGridSize;
+uniform float localReliefReady;
+uniform vec3 localReliefNodeOrigin;
+uniform sampler2D localReliefDetailMap;
+uniform vec2 localReliefDetailSize;
+uniform float localReliefDetailReady;
+uniform vec4 localReliefRegionBounds[8];
+uniform vec2 localReliefRegionSizes[8];
+uniform float localReliefRegionSlots[8];
+uniform float localReliefRegionCount;
+#endif
 uniform vec2 intensityRange;
 
 uniform vec2 uFilterReturnNumberRange;
@@ -57998,6 +58014,70 @@ vec3 getElevation(){
 	return cElevation;
 }
 
+#ifdef color_type_local_relief
+float localReliefDecode(vec4 value){
+    return dot(floor(value.rgb * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0)) / 4096.0 - 2048.0;
+}
+
+vec2 localReliefSample(vec2 cell){
+    cell = clamp(cell, vec2(0.0), localReliefGridSize - 1.0);
+    vec4 sampleColor = texture2D(localReliefMap, (cell + 0.5) / localReliefGridSize);
+    return vec2(localReliefDecode(sampleColor) * sampleColor.a, sampleColor.a);
+}
+
+vec4 detailedReliefSample(vec2 cell, vec2 size, vec2 origin){
+    cell = clamp(cell, vec2(0.0), size - 1.0);
+    vec4 sampleColor = texture2D(localReliefDetailMap, (origin + cell + 0.5) / localReliefDetailSize);
+    return vec4(localReliefDecode(sampleColor) * sampleColor.a, 0.0, sampleColor.a, 0.0);
+}
+
+vec3 getLocalRelief(){
+    if(classification != 2.0) return getElevation();
+    float w = 0.0;
+    vec3 local = position + localReliefNodeOrigin;
+    // Live loaded-point coverage uses the same fine relief filter at every zoom.
+    // The fixed-resolution cache can refine it without switching filter scales.
+    vec2 fine = vec2(0.0);
+    if(localReliefDetailReady > 0.5){
+        float fineScore = -1.0;
+        for(int i = 0; i < 8; i++){
+            if(float(i) >= localReliefRegionCount) continue;
+            vec4 bounds = localReliefRegionBounds[i];
+            if(any(lessThan(local.xy, bounds.xy)) || any(greaterThan(local.xy, bounds.zw))) continue;
+            vec2 offset = (local.xy - 0.5 * (bounds.xy + bounds.zw)) / (bounds.zw - bounds.xy);
+            float tie = 0.001 * dot(offset, offset);
+            // Support cannot exceed one; a small rounding margin keeps the
+            // rejection conservative with bilinear floating-point arithmetic.
+            if(1.000001 - tie <= fineScore) continue;
+            vec2 size = localReliefRegionSizes[i];
+            vec2 grid = (local.xy - bounds.xy) / (bounds.zw - bounds.xy) * (size - 1.0);
+            vec2 cell = floor(grid), f = fract(grid);
+            float slot = localReliefRegionSlots[i];
+            vec2 origin = vec2(mod(slot, 3.0), floor(slot / 3.0))
+                * localReliefDetailSize / 3.0;
+            vec4 detail = mix(mix(detailedReliefSample(cell, size, origin), detailedReliefSample(cell + vec2(1.0, 0.0), size, origin), f.x),
+                mix(detailedReliefSample(cell + vec2(0.0, 1.0), size, origin), detailedReliefSample(cell + vec2(1.0), size, origin), f.x), f.y);
+            // Prefer support first; break ties by world position rather than
+            // camera centering or atlas/LRU order. Adjacent regions remain visible.
+            if(detail.z - tie > fineScore){ fine = detail.xz; fineScore = detail.z - tie; }
+        }
+    }
+    // A fully supported detailed sample replaces the live result completely.
+    // Only sample the live map where it can still contribute to the final color.
+    if(fine.y != 1.0 && localReliefReady > 0.5 && all(greaterThanEqual(local.xy, localReliefBounds.xy))
+        && all(lessThanEqual(local.xy, localReliefBounds.zw))){
+        vec2 grid = (local.xy - localReliefBounds.xy)
+            / (localReliefBounds.zw - localReliefBounds.xy) * (localReliefGridSize - 1.0);
+        vec2 cell = floor(grid), f = fract(grid);
+        vec2 live = mix(mix(localReliefSample(cell), localReliefSample(cell + vec2(1.0, 0.0)), f.x),
+            mix(localReliefSample(cell + vec2(0.0, 1.0)), localReliefSample(cell + vec2(1.0)), f.x), f.y);
+        if(live.y > 0.0001) w = mix(w, live.x / live.y, live.y);
+    }
+    if(fine.y > 0.0001) w = mix(w, fine.x / fine.y, fine.y);
+    return vec3(clamp(0.5 + w / (2.0 * max(localReliefRange, 0.1)), 0.0, 1.0));
+}
+#endif
+
 vec4 getClassification(){
 	vec2 uv = vec2(classification / 255.0, 0.5);
 	vec4 classColor = texture2D(classificationLUT, uv);
@@ -58166,6 +58246,8 @@ vec3 getColor(){
 		color = getRGB();
 	#elif defined color_type_height || defined color_type_elevation
 		color = getElevation();
+	#elif defined color_type_local_relief
+		color = getLocalRelief();
 	#elif defined color_type_rgb_height
 		vec3 cHeight = getElevation();
 		color = (1.0 - uTransition) * getRGB() + uTransition * cHeight;
@@ -59788,6 +59870,18 @@ void main() {
 				octreeSize: { type: "f", value: 0 },
 				bbSize: { type: "fv", value: [0, 0, 0] },
 				elevationRange: { type: "2fv", value: [0, 0] },
+				localReliefMap: { type: "t", value: null },
+                localReliefRange: { type: "f", value: 0.5 },
+				localReliefBounds: { type: "4fv", value: [0, 0, 1, 1] },
+				localReliefGridSize: { type: "2fv", value: [2, 2] },
+				localReliefReady: { type: "f", value: 0 },
+				localReliefDetailMap: { type: "t", value: null },
+				localReliefDetailSize: { type: "2fv", value: [2, 2] },
+				localReliefDetailReady: { type: "f", value: 0 },
+                localReliefRegionBounds: { type: "4fv", value: new Float32Array(32) },
+                localReliefRegionSizes: { type: "2fv", value: new Float32Array(16) },
+                localReliefRegionSlots: { type: "fv", value: new Float32Array(8) },
+                localReliefRegionCount: { type: "f", value: 0 },
 
 				clipBoxCount: { type: "f", value: 0 },
 				//clipSphereCount:	{ type: "f", value: 0 },
@@ -63616,7 +63710,9 @@ void main() {
 			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, texture.premultiplyAlpha);
 			gl.pixelStorei(gl.UNPACK_ALIGNMENT, texture.unpackAlignment);
 
-			if (texture instanceof DataTexture) {
+			// The app and Potree use separate Three.js bundles. Use the native
+			// texture flag so application-created terrain textures upload too.
+			if (texture.isDataTexture) {
 				data = texture.image.data;
 
 				gl.texParameteri(this.target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -63625,9 +63721,26 @@ void main() {
 				gl.texParameteri(this.target, gl.TEXTURE_MAG_FILTER, paramThreeToGL(gl, texture.magFilter));
 				gl.texParameteri(this.target, gl.TEXTURE_MIN_FILTER, paramThreeToGL(gl, texture.minFilter));
 
-				gl.texImage2D(this.target, level, internalFormat,
-					width, height, border, srcFormat, srcType,
-					data);
+                // Relief atlases keep a full CPU image for first upload and
+                // context recovery, plus rectangles changed since baseVersion.
+                const updates = texture.userData && texture.userData.potreeReliefUpdates;
+                const partial = updates && updates.baseVersion === this.version
+                    && this.uploadWidth === width && this.uploadHeight === height
+                    && this.uploadFormat === texture.format && this.uploadType === texture.type;
+                if(partial){
+                    for(const rect of updates.rectangles){
+                        gl.texSubImage2D(this.target, level, rect.x, rect.y,
+                            rect.width, rect.height, srcFormat, srcType, rect.data);
+                    }
+                }else{
+                    gl.texImage2D(this.target, level, internalFormat,
+                        width, height, border, srcFormat, srcType, data);
+                }
+                this.uploadWidth = width;
+                this.uploadHeight = height;
+                this.uploadFormat = texture.format;
+                this.uploadType = texture.type;
+                if(updates) delete texture.userData.potreeReliefUpdates;
 			} else if ((texture instanceof CanvasTexture) || (texture instanceof Texture)) {
 				data = texture.image;
 
@@ -64081,6 +64194,10 @@ void main() {
 				//shader.setUniformMatrix4("modelViewMatrix", worldView);
 				shader.setUniform1f("uLevel", level);
 				shader.setUniform1f("uNodeSpacing", node.geometryNode.estimatedSpacing);
+				if(material.activeAttributeName === "local-relief") {
+					const origin = node.geometryNode.boundingBox.min;
+					shader.setUniform3f("localReliefNodeOrigin", origin.x, origin.y, origin.z);
+				}
 
 				shader.setUniform1f("uPCIndex", i);
 				// uBBSize
@@ -64490,6 +64607,14 @@ void main() {
 							let webglTexture = new WebGLTexture(gl, texture);
 
 							this.textures.set(texture, webglTexture);
+							if(uniformName === "localReliefMap" || uniformName === "localReliefDetailMap") {
+								const dispose = () => {
+									gl.deleteTexture(webglTexture.id);
+									this.textures.delete(texture);
+									texture.removeEventListener("dispose", dispose);
+								};
+								texture.addEventListener("dispose", dispose);
+							}
 						}
 
 						let webGLTexture = this.textures.get(texture);
@@ -64682,6 +64807,29 @@ void main() {
 				currentTextureBindingPoint++;
 
 				let classificationTexture = this.textures.get(material.classificationTexture);
+				if(material.activeAttributeName === "local-relief") {
+					const uniforms = material.uniforms;
+					shader.setUniform1f("localReliefReady", uniforms.localReliefReady.value);
+                    shader.setUniform1f("localReliefRange", uniforms.localReliefRange.value);
+					shader.setUniform2f("localReliefGridSize", uniforms.localReliefGridSize.value);
+					gl.uniform4fv(shader.uniformLocations.localReliefBounds, uniforms.localReliefBounds.value);
+					const terrain = this.textures.get(uniforms.localReliefMap.value) || gradientTexture;
+					shader.setUniform1i("localReliefMap", currentTextureBindingPoint);
+					gl.activeTexture(gl.TEXTURE0 + currentTextureBindingPoint);
+					gl.bindTexture(terrain.target, terrain.id);
+					currentTextureBindingPoint++;
+					shader.setUniform1f("localReliefDetailReady", uniforms.localReliefDetailReady.value);
+					shader.setUniform2f("localReliefDetailSize", uniforms.localReliefDetailSize.value);
+					gl.uniform4fv(shader.uniformLocations["localReliefRegionBounds[0]"], uniforms.localReliefRegionBounds.value);
+                    gl.uniform2fv(shader.uniformLocations["localReliefRegionSizes[0]"], uniforms.localReliefRegionSizes.value);
+                    gl.uniform1fv(shader.uniformLocations["localReliefRegionSlots[0]"], uniforms.localReliefRegionSlots.value);
+                    shader.setUniform1f("localReliefRegionCount", uniforms.localReliefRegionCount.value);
+					const detail = this.textures.get(uniforms.localReliefDetailMap.value) || gradientTexture;
+					shader.setUniform1i("localReliefDetailMap", currentTextureBindingPoint);
+					gl.activeTexture(gl.TEXTURE0 + currentTextureBindingPoint);
+					gl.bindTexture(detail.target, detail.id);
+					currentTextureBindingPoint++;
+				}
 				shader.setUniform1i("classificationLUT", currentTextureBindingPoint);
 				gl.activeTexture(gl.TEXTURE0 + currentTextureBindingPoint);
 				gl.bindTexture(classificationTexture.target, classificationTexture.id);
@@ -72477,6 +72625,13 @@ void main() {
 
 					attributeMaterial.pointSizeType = material.pointSizeType;
 					attributeMaterial.activeAttributeName = material.activeAttributeName;
+					if(material.activeAttributeName === "local-relief") {
+						for(const name of ["localReliefMap", "localReliefBounds", "localReliefGridSize",
+                            "localReliefReady", "localReliefDetailMap", "localReliefDetailSize", "localReliefDetailReady",
+                            "localReliefRange", "localReliefRegionBounds", "localReliefRegionSizes", "localReliefRegionSlots", "localReliefRegionCount"]) {
+							attributeMaterial.uniforms[name].value = material.uniforms[name].value;
+						}
+					}
 					attributeMaterial.visibleNodesTexture = material.visibleNodesTexture;
 					attributeMaterial.weighted = true;
 					attributeMaterial.screenWidth = width;

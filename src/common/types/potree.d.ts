@@ -94,6 +94,8 @@ export interface PotreeGeometry {
 
 /** Internal Potree geometry node structure */
 interface PotreeGeometryNode {
+    name?: string;
+    children?: Record<number, PotreeGeometryNode>;
     geometry?: PotreeGeometry;
     boundingBox?: Box3;
 }
@@ -105,6 +107,21 @@ interface PotreeGeometryNode {
 export type GradientStop = [number, Color];
 
 interface PointCloudMaterial {
+    localReliefStatus?: 'loading' | 'ready' | 'unavailable';
+    uniforms: {
+        localReliefMap: { value: DataTexture | null };
+        localReliefRange: { value: number };
+        localReliefBounds: { value: number[] };
+        localReliefGridSize: { value: number[] };
+        localReliefReady: { value: number };
+        localReliefDetailMap: { value: DataTexture | null };
+        localReliefDetailSize: { value: number[] };
+        localReliefDetailReady: { value: number };
+        localReliefRegionBounds: { value: number[] };
+        localReliefRegionSizes: { value: number[] };
+        localReliefRegionSlots: { value: number[] };
+        localReliefRegionCount: { value: number };
+    };
     activeAttributeName: string;
     elevationRange: [number, number];
     intensityRange: [number, number];

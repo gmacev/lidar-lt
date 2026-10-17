@@ -6,9 +6,33 @@ import {
     expectViewerReady,
     getSearchParams,
     installMockViewer,
+    setRangeValue,
 } from './support/viewer';
 
 test.describe('viewer URL state', () => {
+    test('restores local relief sliders and shares zero-radius changes across reloads', async ({
+        page,
+    }) => {
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await installMockViewer(page);
+        await page.goto(
+            `/viewer/${CANONICAL_CELL_ID}?colorMode=local-relief&lrRadius=35&lrRange=0.75`
+        );
+        await expectViewerReady(page);
+        await expect(page.getByTestId('viewer-color-mode-local-relief')).toHaveClass(/laser-green/);
+        await expect(page.getByTestId('viewer-local-relief-radius')).toHaveValue('35');
+        await expect(page.getByTestId('viewer-local-relief-range')).toHaveValue('0.75');
+        await setRangeValue(page, 'viewer-local-relief-radius', 0);
+        await setRangeValue(page, 'viewer-local-relief-range', 0.25);
+        await expectSearchParam(page, 'lrRadius', '0');
+        await expectSearchParam(page, 'lrRange', '0.25');
+        await page.reload();
+        await expectViewerReady(page);
+        await expect(page.getByTestId('viewer-local-relief-radius')).toHaveValue('0');
+        await expect(page.getByTestId('viewer-local-relief-range')).toHaveValue('0.25');
+        expect(errors).toEqual([]);
+    });
     test('hydrates valid URL params and normalizes legacy color mode in UI state', async ({
         page,
     }) => {

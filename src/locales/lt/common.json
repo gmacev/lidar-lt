@@ -89,6 +89,16 @@
         "label": "Spalvinimas",
         "elevation": "Aukštis",
         "intensity": "Intensyvumas",
+        "localRelief": "Vietinis reljefas",
+        "localRadius": "Glodinimo spindulys",
+        "localRange": "Rodomas intervalas",
+        "localRadiusHelpAria": "Paaiškinti vietinio reljefo glodinimo spindulį",
+        "localRadiusHelp": "Nustato, kokiu spinduliu aplink kiekvieną vietą apskaičiuojamas vidutinis žemės paviršiaus aukštis. Vietinis reljefas rodo aukščio skirtumą nuo šio vidurkio. Mažesnis spindulys išryškina smulkesnius, didesnis – platesnius reljefo darinius.",
+        "localRangeHelpAria": "Paaiškinti vietinio reljefo rodomą intervalą",
+        "localRangeHelp": "Keičia kontrastą, nekeisdamas reljefo skaičiavimo. Pasirinkus ±0,5 m, −0,5 m ir mažesni skirtumai rodomi juodai, +0,5 m ir didesni – baltai, o nulis – pilkai. Mažesnis intervalas išryškina subtilius skirtumus, didesnis sumažina kontrastą.",
+        "localReliefStatus": {
+            "unavailable": "Nepakanka žemės taškų vietiniam reljefui įvertinti."
+        },
         "heightRange": "Aukščio intervalas",
         "auto": "Auto",
         "manual": "Rankinis",
@@ -103,7 +113,10 @@
         },
         "contrast": "Kontrastas",
         "gamma": "Gama",
-        "brightness": "Ryškumas"
+        "brightness": "Ryškumas",
+        "localLower": "Žemiau",
+        "localLevel": "Aplinkinė žemė",
+        "localHigher": "Aukščiau"
     },
     "edl": {
         "label": "EDL",
@@ -264,7 +277,7 @@
         "elevationAxis": "Aukštis (m)",
         "distance": "Atstumas",
         "elevation": "Aukštis",
-        "localRelief": "Viet. skirtumas",
+        "localRelief": "Vietinis reljefas",
         "segment": "Atkarpa",
         "classification": "Klasė",
         "segments": "atkarpos",

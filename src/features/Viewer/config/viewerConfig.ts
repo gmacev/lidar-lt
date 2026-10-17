@@ -118,7 +118,7 @@ function optionalSearchEnum<const T extends readonly [string, ...string[]]>(
     }, z.enum(values).optional());
 }
 
-const COLOR_MODES = ['elevation', 'intensity'] as const;
+const COLOR_MODES = ['elevation', 'intensity', 'local-relief'] as const;
 const POINT_SHAPES = ['square', 'circle', 'paraboloid'] as const;
 const POINT_SIZE_MODES = ['fixed', 'adaptive'] as const;
 const ELEVATION_PALETTES = ['custom', 'terrain', 'grayscale'] as const;
@@ -168,6 +168,14 @@ export const ViewerStateSchema = z.object({
     radius: optionalSearchNumber,
     // Color mode
     colorMode: ColorModeSchema.optional(),
+    lrRadius: optionalSearchNumber
+        .transform((value) =>
+            value === undefined ? undefined : Math.max(0, Math.min(50, Math.round(value)))
+        )
+        .optional(),
+    lrRange: optionalSearchNumber
+        .transform((value) => (value === undefined ? undefined : Math.max(0.1, Math.min(2, value))))
+        .optional(),
     intensityMax: optionalSearchNumber,
     ig: optionalSearchNumber, // intensity gamma
     ib: optionalSearchNumber, // intensity brightness

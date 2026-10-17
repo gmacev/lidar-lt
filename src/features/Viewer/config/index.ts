@@ -16,6 +16,7 @@ export {
 export {
     configureMaterialForElevation,
     configureMaterialForIntensity,
+    configureMaterialForLocalRelief,
     getAutoElevationRange,
     getAutoElevationRangeForZScale,
     refreshAutoElevationRange,

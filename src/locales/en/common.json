@@ -89,6 +89,16 @@
         "label": "Coloring",
         "elevation": "Elevation",
         "intensity": "Intensity",
+        "localRelief": "Local relief",
+        "localRadius": "Smoothing radius",
+        "localRange": "Display range",
+        "localRadiusHelpAria": "Explain local relief smoothing radius",
+        "localRadiusHelp": "Sets how far around each location the ground is averaged to form a reference surface. Local relief shows height above or below that reference. Smaller radii emphasize finer features; larger radii include broader terrain features.",
+        "localRangeHelpAria": "Explain local relief display range",
+        "localRangeHelp": "Controls contrast without changing the relief calculation. At ±0.5 m, differences of −0.5 m or less are black and +0.5 m or more are white; zero is gray. A smaller range reveals subtle differences; a larger range reduces contrast.",
+        "localReliefStatus": {
+            "unavailable": "Too few ground points to estimate local relief here."
+        },
         "heightRange": "Height range",
         "auto": "Auto",
         "manual": "Manual",
@@ -103,7 +113,10 @@
         },
         "contrast": "Contrast",
         "gamma": "Gamma",
-        "brightness": "Brightness"
+        "brightness": "Brightness",
+        "localLower": "Lower",
+        "localLevel": "Surrounding ground",
+        "localHigher": "Higher"
     },
     "edl": {
         "label": "EDL",
