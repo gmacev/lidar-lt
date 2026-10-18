@@ -105,7 +105,7 @@ export function SectorSearchControl({ search, sectorName, cellId }: SectorSearch
                                     );
                                 }
                             }}
-                            className={`w-full rounded border border-white/20 bg-black/80 px-3 py-1.5 text-sm text-white placeholder-gray-500 transition-colors focus:border-neon-cyan focus:outline-none focus:ring-1 focus:ring-neon-cyan/30 ${search.query ? 'pr-8' : ''}`}
+                            className={`w-full rounded border border-white/20 bg-black/80 px-1.5 py-1.5 text-sm text-white placeholder-gray-500 sm:px-3 transition-colors focus:border-neon-cyan focus:outline-none focus:ring-1 focus:ring-neon-cyan/30 ${search.query ? 'pr-8 sm:pr-8' : ''}`}
                         />
                         {search.query && (
                             <button

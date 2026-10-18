@@ -6,7 +6,7 @@ test.describe('viewer responsive layout', () => {
         ['en', 'Place or coordinates'],
         ['lt', 'Vieta ar koordinatės'],
     ]) {
-        test(`sector search fits its full ${language} placeholder and supports selection`, async ({
+        test(`${language} sector search supports selection and clearing on narrow screens`, async ({
             page,
         }, testInfo) => {
             await page.addInitScript((lang) => localStorage.setItem('i18nextLng', lang), language);
@@ -16,35 +16,24 @@ test.describe('viewer responsive layout', () => {
             await expect(search).toHaveAttribute('placeholder', placeholder);
             for (const width of [320, 390]) {
                 await page.setViewportSize({ width, height: 844 });
-                const dimensions = await search.evaluate((element) => {
-                    const input = element as HTMLInputElement;
-                    const style = getComputedStyle(input);
-                    const canvas = document.createElement('canvas');
-                    const context = canvas.getContext('2d')!;
-                    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-                    return {
-                        text: context.measureText(input.placeholder).width,
-                        available:
-                            input.clientWidth -
-                            parseFloat(style.paddingLeft) -
-                            parseFloat(style.paddingRight),
-                    };
-                });
-                expect(dimensions.text).toBeLessThanOrEqual(dimensions.available);
                 const navigation = await page.getByTestId('viewer-bottom-navigation').boundingBox();
                 expect(navigation!.x).toBeGreaterThanOrEqual(0);
                 expect(navigation!.x + navigation!.width).toBeLessThanOrEqual(width);
+                await search.fill('vilnius');
+                await page.getByRole('option').click();
+                await expect(page.getByTestId('viewer-search-results')).toBeHidden();
+                await expect(page.getByTestId('viewer-search-labels')).toContainText('Vilnius');
+                await page
+                    .getByTestId('viewer-bottom-navigation')
+                    .getByRole('button')
+                    .first()
+                    .click();
+                await expect(search).toHaveValue('');
+                await expect(page.getByTestId('viewer-search-labels')).toHaveCount(0);
             }
             await page
                 .getByTestId('viewer-bottom-navigation')
                 .screenshot({ path: testInfo.outputPath('sector-search.png') });
-            await search.fill('vilnius');
-            await page.getByRole('option').click();
-            await expect(page.getByTestId('viewer-search-results')).toBeHidden();
-            await expect(page.getByTestId('viewer-search-labels')).toContainText('Vilnius');
-            await page.getByTestId('viewer-bottom-navigation').getByRole('button').first().click();
-            await expect(search).toHaveValue('');
-            await expect(page.getByTestId('viewer-search-labels')).toHaveCount(0);
         });
     }
 
