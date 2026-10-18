@@ -52,8 +52,6 @@ interface UseViewerToolsOptions {
     onMarkerSearchChange: (state: Partial<ViewerState>) => void;
 }
 
-export type ViewerMarkersModel = ReturnType<typeof useMarkers>;
-
 export interface ViewerToolbarTools {
     point: {
         isMeasuring: boolean;

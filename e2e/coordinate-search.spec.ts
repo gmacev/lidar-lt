@@ -23,7 +23,7 @@ test.describe('coordinate search', () => {
         await page.addInitScript(() => localStorage.setItem('i18nextLng', 'en'));
         await gotoMockedViewer(page);
 
-        const search = page.getByPlaceholder('Coordinates');
+        const search = page.getByRole('combobox', { name: 'Search this sector' });
         const go = page.getByRole('button', { name: 'Go', exact: true });
 
         await search.fill('581500, 6060500');
@@ -33,10 +33,12 @@ test.describe('coordinate search', () => {
         await expect(go).toBeEnabled();
     });
 
-    test('uses the Lithuanian sector coordinate placeholder', async ({ page }) => {
+    test('uses a localized accessible sector search label', async ({ page }) => {
         await page.addInitScript(() => localStorage.setItem('i18nextLng', 'lt'));
         await gotoMockedViewer(page);
 
-        await expect(page.getByPlaceholder('Koordinatės')).toBeVisible();
+        await expect(
+            page.getByRole('combobox', { name: 'Ieškoti šiame sektoriuje' })
+        ).toBeVisible();
     });
 });

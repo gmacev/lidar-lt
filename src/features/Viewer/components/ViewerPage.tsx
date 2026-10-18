@@ -8,7 +8,7 @@ import { useViewerDataOriginPreconnect } from '@/features/Viewer/hooks/useViewer
 import { useViewerUrlState } from '@/features/Viewer/hooks/useViewerUrlState';
 import { useViewerNavigationActions } from '@/features/Viewer/hooks/useViewerNavigationActions';
 import { useViewerTools } from '@/features/Viewer/hooks/useViewerTools';
-import { useMapLabels } from '@/features/Viewer/hooks/useMapLabels';
+import { useSectorSearch } from '@/features/Viewer/hooks/useSectorSearch';
 import { useSourceManifest } from '@/features/Viewer/hooks/useSourceManifest';
 import { useKvrViewerLabels } from '@/features/Viewer/hooks/useKvrViewerLabels';
 import { useReliefAzimuthCycle } from '@/features/Viewer/hooks/useReliefAzimuthCycle';
@@ -104,10 +104,12 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
     });
     const sectorLabel = initialState.sectorName ?? cellId;
     const mapLabelsEnabled = initialState.mapLabels === true;
-    const mapLabelState = useMapLabels({
+    const sectorSearch = useSectorSearch({
         coverageBounds: sourceManifestState.coverageBounds,
         coverageReady: sourceManifestState.settled,
-        enabled: mapLabelsEnabled,
+        mapLabelsEnabled,
+        onNavigate: navigation.handleCenterSearchPosition,
+        coordinateTargetLabel: t('search.coordinateTarget'),
         language: i18n.resolvedLanguage ?? i18n.language,
         sectorId: cellId,
         viewerRef,
@@ -120,15 +122,15 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
         onCenterMatch: navigation.handleCenterKvrMatch,
         onFocusMatch: tools.kvr.onFocusMatch,
     });
-    const viewerLabels = [...mapLabelState.labels, ...kvrLabels];
+    const viewerLabels = [...sectorSearch.labels, ...kvrLabels];
 
     useEffect(() => {
-        if (!mapLabelState.error) return;
+        if (!sectorSearch.mapLabelError) return;
         toast.error(t('mapLabels.errorTitle'), {
             description: t('mapLabels.errorDescription'),
             dedupeKey: `map-labels-${cellId}`,
         });
-    }, [cellId, mapLabelState.error, t]);
+    }, [cellId, sectorSearch.mapLabelError, t]);
 
     const handleOrthophotoError = () => {
         toast.error(t('orthophotoCompare.errorTitle'), {
@@ -344,7 +346,7 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
                     manifest={sourceManifestState.manifest}
                     viewerRef={viewerRef}
                     uiVisible={uiVisible}
-                    mapLabelsEnabled={mapLabelsEnabled}
+                    mapLabelsEnabled={sectorSearch.showAttribution}
                     orthophotoCompareEnabled={orthophotoCompareEnabled}
                     className="absolute bottom-0 right-0 z-10"
                     onVisibleChange={setIsSourceAttributionVisible}
@@ -358,7 +360,7 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
                 isLoading={isLoading}
                 isSourceAttributionVisible={isSourceAttributionVisible}
                 kvr={tools.kvr}
-                markers={tools.markers}
+                sectorSearch={sectorSearch}
                 mapLabelsEnabled={mapLabelsEnabled}
                 orthophotoCompareEnabled={orthophotoCompareEnabled}
                 orthophotoButtonRef={orthophotoButtonRef}

@@ -15,9 +15,10 @@ type MapLabelCategory =
     | 'protected'
     | 'human-made'
     | 'archaeological'
-    | 'heritage';
+    | 'heritage'
+    | 'other';
 
-export interface MapLabelCandidate {
+export interface GeographicPlace {
     id: string;
     category: MapLabelCategory;
     names: MapLabelNames;
@@ -69,11 +70,10 @@ const MAP_LABEL_BASE_PRIORITY: Record<MapLabelCategory, number> = {
     'human-made': 120,
     archaeological: 270,
     heritage: 110,
+    other: 0,
 };
 const GEOPORTAL_ARCHAEOLOGICAL_NAME_PATTERN =
     /(?:piliakaln|pilkap|kapinyn|senovės gyvenviet|alkakaln|dvarviet|senkap|mūšio viet)/iu;
-const GEOPORTAL_ARCHAEOLOGICAL_QUERY =
-    'piliakaln* OR pilkap* OR kapinyn* OR "senovės gyvenvietė" OR alkakaln* OR dvarviet* OR senkap* OR "mūšio vieta"';
 
 const GEOPORTAL_SUBTYPES = {
     settlements: ['miestas', 'miestelis', 'kaimas', 'viensėdis', 'dvaras'],
@@ -118,8 +118,8 @@ function ensureLks94Projection() {
     }
 }
 
-function deduplicateCandidates(candidates: MapLabelCandidate[]) {
-    const unique = new Map<string, MapLabelCandidate>();
+export function deduplicateMapLabels(candidates: GeographicPlace[]) {
+    const unique = new Map<string, GeographicPlace>();
     for (const candidate of candidates) {
         const identityName = candidate.names.lt ?? candidate.names.default;
         const key = `${candidate.category}:${identityName.trim().toLocaleLowerCase('lt')}`;
@@ -131,17 +131,9 @@ function deduplicateCandidates(candidates: MapLabelCandidate[]) {
     return [...unique.values()];
 }
 
-function isCandidateInsideBounds(candidate: MapLabelCandidate, bounds: Lks94Bounds) {
+function isCandidateInsideBounds(candidate: GeographicPlace, bounds: Lks94Bounds) {
     const [x, y] = candidate.position;
     return x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
-}
-
-function createGeoportalCategoryClause(localType: string, subtypes: readonly string[]) {
-    return {
-        bool: {
-            filter: [{ term: { localtype: localType } }, { terms: { subtype: subtypes } }],
-        },
-    };
 }
 
 function getGeoportalSearchBounds(coverageBounds: readonly Lks94Bounds[]) {
@@ -181,6 +173,8 @@ function createGeoportalQuery(coverageBounds: readonly Lks94Bounds[]) {
         ],
         query: {
             bool: {
+                // The grid's geographical-name index excludes individual street addresses.
+                must_not: [{ term: { subtype: 'adresas' } }],
                 filter: [
                     {
                         range: {
@@ -199,40 +193,6 @@ function createGeoportalQuery(coverageBounds: readonly Lks94Bounds[]) {
                         },
                     },
                 ],
-                should: [
-                    createGeoportalCategoryClause('Gyvenvietės', GEOPORTAL_SUBTYPES.settlements),
-                    createGeoportalCategoryClause('Hidrografija', GEOPORTAL_SUBTYPES.hydrography),
-                    createGeoportalCategoryClause('Reljefas', GEOPORTAL_SUBTYPES.relief),
-                    createGeoportalCategoryClause('Kita', GEOPORTAL_SUBTYPES.context),
-                    createGeoportalCategoryClause(
-                        'Žemės danga',
-                        GEOPORTAL_SUBTYPES.burialLandscape
-                    ),
-                    createGeoportalCategoryClause('Statinys', GEOPORTAL_SUBTYPES.structures),
-                    {
-                        bool: {
-                            filter: [{ term: { localtype: 'Saugomos vietovės' } }],
-                            must_not: [{ term: { subtype: 'kultūros vertybė' } }],
-                        },
-                    },
-                    {
-                        bool: {
-                            filter: [
-                                { term: { localtype: 'Saugomos vietovės' } },
-                                { term: { subtype: 'kultūros vertybė' } },
-                            ],
-                            must: [
-                                {
-                                    query_string: {
-                                        default_field: 'name',
-                                        query: GEOPORTAL_ARCHAEOLOGICAL_QUERY,
-                                    },
-                                },
-                            ],
-                        },
-                    },
-                ],
-                minimum_should_match: 1,
             },
         },
     };
@@ -281,6 +241,7 @@ function parseGeoportalRecord(value: unknown): GeoportalLabelRecord | null {
 
 function parseGeoportalResponse(value: unknown) {
     if (!isRecord(value)) throw new Error('Geoportal returned an invalid response');
+    if (value.timed_out === true) throw new Error('Geoportal place-name search timed out');
     if (isRecord(value.error)) {
         const message = readGeoportalString(value.error.reason) ?? 'Geoportal search failed';
         throw new Error(message);
@@ -346,27 +307,38 @@ function getGeoportalPriority(category: MapLabelCategory, nameStatus: string) {
     return MAP_LABEL_BASE_PRIORITY[category] + statusAdjustment;
 }
 
-async function fetchGeoportalMapLabels(
+export async function fetchGeographicPlaces(
     coverageBounds: readonly Lks94Bounds[],
     signal: AbortSignal
 ) {
-    const response = await fetch(GEOPORTAL_MAP_LABEL_SEARCH_URL, {
-        method: 'POST',
-        // Geoportal accepts JSON bodies as text/plain. Keeping this a CORS-simple
-        // request avoids its incomplete OPTIONS response for custom headers.
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: JSON.stringify(createGeoportalQuery(coverageBounds)),
-        signal,
-    });
-    if (!response.ok) throw new Error(`Geoportal search returned HTTP ${response.status}`);
-    const payload: unknown = await response.json();
-    const records = parseGeoportalResponse(payload);
+    if (coverageBounds.length === 0) return [];
+    const query = createGeoportalQuery(coverageBounds);
+    const records: GeoportalLabelRecord[] = [];
+    // Page raw hits, not parsed records: malformed records must not truncate later pages.
+    for (let from = 0; ; from += GEOPORTAL_MAX_RESULTS) {
+        const response = await fetch(GEOPORTAL_MAP_LABEL_SEARCH_URL, {
+            method: 'POST',
+            // A CORS-simple request avoids Geoportal's incomplete OPTIONS response.
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: JSON.stringify({ ...query, from, sort: ['_doc'] }),
+            signal,
+        });
+        if (!response.ok) throw new Error(`Geoportal search returned HTTP ${response.status}`);
+        const payload: unknown = await response.json();
+        records.push(...parseGeoportalResponse(payload));
+        if (
+            isRecord(payload) &&
+            isRecord(payload.hits) &&
+            Array.isArray(payload.hits.hits) &&
+            payload.hits.hits.length < GEOPORTAL_MAX_RESULTS
+        )
+            break;
+    }
     ensureLks94Projection();
 
-    return deduplicateCandidates(
-        records.flatMap((record): MapLabelCandidate[] => {
-            const category = getGeoportalCategory(record);
-            if (!category) return [];
+    return records
+        .flatMap((record): GeographicPlace[] => {
+            const category = getGeoportalCategory(record) ?? 'other';
             const [x, y] = window.proj4('EPSG:4326', 'EPSG:3346', [
                 record.longitude,
                 record.latitude,
@@ -383,12 +355,7 @@ async function fetchGeoportalMapLabels(
                 },
             ];
         })
-    ).filter((candidate) =>
-        coverageBounds.some((bounds) => isCandidateInsideBounds(candidate, bounds))
-    );
-}
-
-export function fetchMapLabels(coverageBounds: readonly Lks94Bounds[], signal: AbortSignal) {
-    if (coverageBounds.length === 0) return Promise.resolve([]);
-    return fetchGeoportalMapLabels(coverageBounds, signal);
+        .filter((candidate) =>
+            coverageBounds.some((bounds) => isCandidateInsideBounds(candidate, bounds))
+        );
 }

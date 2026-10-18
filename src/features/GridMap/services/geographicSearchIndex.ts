@@ -4,15 +4,6 @@ export type GeographicSearchEntry = [normalizedName: string, sectorIds: string[]
 
 let indexPromise: Promise<GeographicSearchEntry[]> | null = null;
 
-export function normalizeGeographicName(value: string) {
-    return value
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLocaleLowerCase('lt')
-        .replace(/[^\p{L}\p{N}]+/gu, ' ')
-        .trim();
-}
-
 export function loadGeographicSearchIndex() {
     indexPromise ??= fetch(geographicSearchIndexUrl)
         .then((response) => {

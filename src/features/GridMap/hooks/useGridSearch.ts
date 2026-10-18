@@ -5,7 +5,7 @@ import {
     parseCoordinateInput,
     type ParsedCoordinates,
 } from '@/common/utils/coordinates';
-import { normalizeGeographicName } from '@/features/GridMap/services/geographicSearchIndex';
+import { normalizeGeographicName } from '@/common/utils/geographicSearch';
 
 const GEOMETRY_EPSILON = 1e-10;
 

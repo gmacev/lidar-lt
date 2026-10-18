@@ -10,6 +10,7 @@ export interface ViewerLabel {
     id: string;
     source: string;
     text: string;
+    kind?: 'marker';
     position: ViewerLabelPosition;
     priority: number;
     tone?: ViewerLabelTone;

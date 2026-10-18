@@ -327,7 +327,16 @@
         "unnamed": "Objektas be pavadinimo"
     },
     "search": {
-        "coordinatePlaceholder": "Koordinatės",
+        "retry": "Bandyti dar kartą",
+        "sectorPlaceholder": "Vieta ar koordinatės",
+        "sectorSearchLabel": "Ieškoti šiame sektoriuje",
+        "coordinateTarget": "Ieškomos koordinatės",
+        "sectorSearchError": "Nepavyko įkelti vietovardžių.",
+        "sectorMatchCount_one": "Šiame sektoriuje rastas {{count}} atitikmuo",
+        "sectorMatchCount_few": "Šiame sektoriuje rasti {{count}} atitikmenys",
+        "sectorMatchCount_many": "Šiame sektoriuje rasta {{count}} atitikmens",
+        "sectorMatchCount_other": "Šiame sektoriuje rasta {{count}} atitikmenų",
+        "noSectorMatches": "Šiame sektoriuje atitikmenų nerasta.",
         "gridPlaceholder": "Sektorius, vietovė arba koordinatės...",
         "gridSearchLabel": "Ieškoti sektoriaus arba geografinio objekto",
         "go": "Eiti",

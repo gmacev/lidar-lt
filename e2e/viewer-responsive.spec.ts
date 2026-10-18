@@ -2,6 +2,52 @@ import { expect, test } from '@playwright/test';
 import { CANONICAL_VIEWER_PATH, gotoMockedViewer } from './support/viewer';
 
 test.describe('viewer responsive layout', () => {
+    for (const [language, placeholder] of [
+        ['en', 'Place or coordinates'],
+        ['lt', 'Vieta ar koordinatės'],
+    ]) {
+        test(`sector search fits its full ${language} placeholder and supports selection`, async ({
+            page,
+        }, testInfo) => {
+            await page.addInitScript((lang) => localStorage.setItem('i18nextLng', lang), language);
+            await page.setViewportSize({ width: 390, height: 844 });
+            await gotoMockedViewer(page);
+            const search = page.getByRole('combobox');
+            await expect(search).toHaveAttribute('placeholder', placeholder);
+            for (const width of [320, 390]) {
+                await page.setViewportSize({ width, height: 844 });
+                const dimensions = await search.evaluate((element) => {
+                    const input = element as HTMLInputElement;
+                    const style = getComputedStyle(input);
+                    const canvas = document.createElement('canvas');
+                    const context = canvas.getContext('2d')!;
+                    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                    return {
+                        text: context.measureText(input.placeholder).width,
+                        available:
+                            input.clientWidth -
+                            parseFloat(style.paddingLeft) -
+                            parseFloat(style.paddingRight),
+                    };
+                });
+                expect(dimensions.text).toBeLessThanOrEqual(dimensions.available);
+                const navigation = await page.getByTestId('viewer-bottom-navigation').boundingBox();
+                expect(navigation!.x).toBeGreaterThanOrEqual(0);
+                expect(navigation!.x + navigation!.width).toBeLessThanOrEqual(width);
+            }
+            await page
+                .getByTestId('viewer-bottom-navigation')
+                .screenshot({ path: testInfo.outputPath('sector-search.png') });
+            await search.fill('vilnius');
+            await page.getByRole('option').click();
+            await expect(page.getByTestId('viewer-search-results')).toBeHidden();
+            await expect(page.getByTestId('viewer-search-labels')).toContainText('Vilnius');
+            await page.getByTestId('viewer-bottom-navigation').getByRole('button').first().click();
+            await expect(search).toHaveValue('');
+            await expect(page.getByTestId('viewer-search-labels')).toHaveCount(0);
+        });
+    }
+
     test('desktop shows sidebar and right rail without collapsed state', async ({
         page,
     }, testInfo) => {

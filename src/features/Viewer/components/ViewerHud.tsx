@@ -8,7 +8,6 @@ import type { ViewerNavigationActions } from '@/features/Viewer/hooks/useViewerN
 import type { ReliefAzimuthCycleController } from '@/features/Viewer/hooks/useReliefAzimuthCycle';
 import type {
     ViewerKvrToolModel,
-    ViewerMarkersModel,
     ViewerProfilePanelModel,
     ViewerToolbarTools,
 } from '@/features/Viewer/hooks/useViewerTools';
@@ -16,7 +15,8 @@ import { MeasurementToolbar } from './MeasurementToolbar';
 import { ViewerMobileNotice } from './ViewerMobileNotice';
 import { ViewerSidebar } from './ViewerSidebar';
 import { Compass } from './Compass';
-import { CoordinateSearchControl } from './CoordinateSearchControl';
+import { SectorSearchControl } from './SectorSearchControl';
+import type { SectorSearchModel } from '../hooks/useSectorSearch';
 import { GoogleMapsButton } from './GoogleMapsButton';
 import { KvrInspectButton } from './KvrInspectButton';
 import { MapLabelsButton } from './MapLabelsButton';
@@ -30,7 +30,7 @@ interface ViewerHudProps {
     isLoading: boolean;
     isSourceAttributionVisible: boolean;
     kvr: ViewerKvrToolModel;
-    markers: ViewerMarkersModel;
+    sectorSearch: SectorSearchModel;
     mapLabelsEnabled: boolean;
     orthophotoCompareEnabled: boolean;
     orthophotoButtonRef: RefObject<HTMLButtonElement | null>;
@@ -60,7 +60,7 @@ export function ViewerHud({
     isLoading,
     isSourceAttributionVisible,
     kvr,
-    markers,
+    sectorSearch,
     mapLabelsEnabled,
     orthophotoCompareEnabled,
     orthophotoButtonRef,
@@ -104,11 +104,10 @@ export function ViewerHud({
                                       : 'bottom-2 xl:bottom-4'
                             }`}
                         >
-                            <CoordinateSearchControl
-                                viewerRef={viewerRef}
+                            <SectorSearchControl
+                                search={sectorSearch}
                                 sectorName={initialState.sectorName}
                                 cellId={cellId}
-                                onAddMarkerAtViewCenter={markers.addMarkerAtViewCenter}
                             />
                             <SectorNavigation
                                 cellId={cellId}

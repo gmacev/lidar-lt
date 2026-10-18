@@ -1,3 +1,4 @@
+import { MarkerPin } from './MarkerPin';
 import { useTranslation } from 'react-i18next';
 import { useCopyCoordinates } from '@/common/hooks/useCopyCoordinates';
 import type { Marker } from '@/features/Viewer/hooks/useMarkers';
@@ -35,20 +36,7 @@ function MarkerOverlayItem({
                 transform: 'translate(-50%, -100%)',
             }}
         >
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                width="100%"
-                height="100%"
-                aria-hidden="true"
-                className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.75)]"
-            >
-                <path
-                    d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"
-                    fill="#ef4444"
-                />
-                <circle cx="12" cy="9" r="3.5" fill="#ffffff" />
-            </svg>
+            <MarkerPin />
             <div className="absolute -top-1 left-1/2 flex w-[calc(100%+0.5rem)] min-w-8 -translate-x-1/2 justify-between gap-1">
                 <button
                     type="button"

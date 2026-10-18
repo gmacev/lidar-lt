@@ -1,3 +1,4 @@
+import { MarkerPin } from './MarkerPin';
 import type { RefObject } from 'react';
 import type { PotreeViewer } from '@/common/types/potree';
 import { useProjectedViewerLabels } from '@/features/Viewer/hooks/useProjectedViewerLabels';
@@ -55,7 +56,10 @@ export function ViewerLabelsOverlay({ labels, viewerRef }: ViewerLabelsOverlayPr
                     key={source}
                     data-testid={`viewer-${source}-labels`}
                     className="contents"
-                    aria-hidden={sourceLabels.every(({ label }) => !label.onActivate) || undefined}
+                    aria-hidden={
+                        sourceLabels.every(({ label }) => !label.onActivate && !label.kind) ||
+                        undefined
+                    }
                 >
                     {sourceLabels.map(({ label, x, y }) => {
                         const tone = label.tone ?? 'neutral';
@@ -69,6 +73,20 @@ export function ViewerLabelsOverlay({ labels, viewerRef }: ViewerLabelsOverlayPr
                             // Keep the single-line top edge fixed so wrapped text grows downward.
                             transform: `translate(-50%, -${metrics.anchorOffset}px)`,
                         };
+                        if (label.kind === 'marker') {
+                            return (
+                                <span
+                                    key={label.id}
+                                    data-testid="viewer-search-target"
+                                    role="img"
+                                    aria-label={label.text}
+                                    className="absolute h-8 w-8"
+                                    style={{ left: x, top: y, transform: 'translate(-50%, -100%)' }}
+                                >
+                                    <MarkerPin />
+                                </span>
+                            );
+                        }
                         if (label.onActivate) {
                             return (
                                 <button

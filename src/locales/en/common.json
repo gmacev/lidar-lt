@@ -327,7 +327,14 @@
         "unnamed": "Unnamed object"
     },
     "search": {
-        "coordinatePlaceholder": "Coordinates",
+        "retry": "Retry",
+        "sectorPlaceholder": "Place or coordinates",
+        "sectorSearchLabel": "Search this sector",
+        "coordinateTarget": "Search coordinates",
+        "sectorSearchError": "Place names could not be loaded.",
+        "sectorMatchCount_one": "{{count}} match in this sector",
+        "sectorMatchCount_other": "{{count}} matches in this sector",
+        "noSectorMatches": "No matches in this sector.",
         "gridPlaceholder": "Sector, place, or coordinates...",
         "gridSearchLabel": "Search for a sector or geographic object",
         "go": "Go",

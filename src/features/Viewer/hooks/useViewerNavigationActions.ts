@@ -15,8 +15,8 @@ import type { ApplicableViewerPreset } from '@/features/Viewer/utils/viewerPrese
 import type { KvrMatch } from '@/features/Viewer/utils/kvrClient';
 import { Route } from '@/routes/viewer.$cellId';
 
-const KVR_CENTER_CAMERA_RADIUS = 55;
-const KVR_CENTER_CAMERA_Z_OFFSET = 240;
+const SEARCH_CAMERA_RADIUS = 55;
+const SEARCH_CAMERA_Z_OFFSET = 240;
 
 interface UseViewerNavigationActionsOptions {
     cellId: string;
@@ -31,6 +31,7 @@ interface UseViewerNavigationActionsOptions {
 
 export interface ViewerNavigationActions {
     handleCenterKvrMatch: (match: KvrMatch) => void;
+    handleCenterSearchPosition: (position: readonly [number, number]) => void;
     handleLoadPreset: (preset: ApplicableViewerPreset) => void;
     handleRecenterView: () => void;
     handleResetDefaults: () => void;
@@ -49,22 +50,25 @@ export function useViewerNavigationActions({
 }: UseViewerNavigationActionsOptions): ViewerNavigationActions {
     const navigate = useNavigate({ from: Route.fullPath });
 
-    const handleCenterKvrMatch = (match: KvrMatch) => {
+    const handleCenterSearchPosition = ([x, y]: readonly [number, number]) => {
         const viewer = viewerRef.current;
-        const center = match.center;
-        if (!viewer || !center) return;
+        if (!viewer) return;
 
         const THREE = window.THREE;
         const pivot = viewer.scene.view.getPivot();
         const targetZ = Number.isFinite(pivot.z) ? pivot.z : 0;
         cancelPendingUrlUpdate();
-        viewer.scene.view.position.set(center.x, center.y, targetZ + KVR_CENTER_CAMERA_Z_OFFSET);
+        viewer.scene.view.position.set(x, y, targetZ + SEARCH_CAMERA_Z_OFFSET);
         // eslint-disable-next-line react-compiler/react-compiler
         viewer.scene.view.pitch = -Math.PI / 2;
         viewer.scene.view.yaw = 0;
-        viewer.scene.view.radius = KVR_CENTER_CAMERA_RADIUS;
-        viewer.scene.view.lookAt(new THREE.Vector3(center.x, center.y, targetZ));
+        viewer.scene.view.radius = SEARCH_CAMERA_RADIUS;
+        viewer.scene.view.lookAt(new THREE.Vector3(x, y, targetZ));
         updateUrl(getCurrentCameraState(viewer));
+    };
+
+    const handleCenterKvrMatch = (match: KvrMatch) => {
+        if (match.center) handleCenterSearchPosition([match.center.x, match.center.y]);
     };
 
     const handleSectorNavigate = (sector: { id: string; name: string | null }) => {
@@ -141,6 +145,7 @@ export function useViewerNavigationActions({
 
     return {
         handleCenterKvrMatch,
+        handleCenterSearchPosition,
         handleLoadPreset,
         handleRecenterView,
         handleResetDefaults,

@@ -26,7 +26,7 @@ test.describe('viewer keyboard navigation', () => {
     test('does not capture movement keys while typing in a field', async ({ page }) => {
         await gotoMockedViewer(page);
 
-        const searchInput = page.getByRole('textbox').first();
+        const searchInput = page.getByRole('combobox', { name: 'Search this sector' });
         await searchInput.focus();
         await page.keyboard.press('w');
         await page.waitForTimeout(750);

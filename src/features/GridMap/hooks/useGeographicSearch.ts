@@ -1,8 +1,8 @@
+import { normalizeGeographicName } from '@/common/utils/geographicSearch';
 import { useEffect, useState } from 'react';
 import {
     findGeographicSectorIds,
     loadGeographicSearchIndex,
-    normalizeGeographicName,
 } from '@/features/GridMap/services/geographicSearchIndex';
 
 type SearchStatus = 'idle' | 'loading' | 'success' | 'error';
