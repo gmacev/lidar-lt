@@ -320,9 +320,12 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
                 onMouseDownCapture={(event) =>
                     event.currentTarget.setAttribute('data-pointer-focus', '')
                 }
-                onKeyDownCapture={(event) =>
-                    event.currentTarget.removeAttribute('data-pointer-focus')
-                }
+                onKeyDownCapture={(event) => {
+                    // Modifiers are also used with pointer controls, such as Ctrl+click.
+                    if (!event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
+                        event.currentTarget.removeAttribute('data-pointer-focus');
+                    }
+                }}
                 onBlur={(event) => event.currentTarget.removeAttribute('data-pointer-focus')}
                 className={`viewer-canvas-host h-full w-full ${
                     tools.cursor.isAnnotationPlacing ? '!cursor-pointer' : ''
