@@ -326,7 +326,13 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
                         event.currentTarget.removeAttribute('data-pointer-focus');
                     }
                 }}
-                onBlur={(event) => event.currentTarget.removeAttribute('data-pointer-focus')}
+                onBlur={(event) => {
+                    // Switching windows can blur the canvas without moving focus within the page.
+                    const host = event.currentTarget;
+                    if (event.relatedTarget || host.ownerDocument.activeElement !== event.target) {
+                        host.removeAttribute('data-pointer-focus');
+                    }
+                }}
                 className={`viewer-canvas-host h-full w-full ${
                     tools.cursor.isAnnotationPlacing ? '!cursor-pointer' : ''
                 } ${tools.cursor.isKvrInspecting ? '!cursor-help' : ''}`}
