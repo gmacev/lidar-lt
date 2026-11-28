@@ -632,6 +632,15 @@ body,
     display: none;
 }
 
+.viewer-canvas-host > canvas:focus {
+    outline: none;
+}
+
+.viewer-canvas-host:not([data-pointer-focus]) > canvas:focus-visible {
+    outline: 2px solid var(--color-neon-amber);
+    outline-offset: -2px;
+}
+
 /* Firefox Android leaves small strips of its reported viewport beneath
    browser chrome. Keep the full viewer shell inside the observed usable area. */
 .viewer-firefox-android-viewport {

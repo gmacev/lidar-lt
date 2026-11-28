@@ -316,7 +316,15 @@ export function ViewerPage({ cellId, onBack, initialState }: ViewerPageProps) {
             <div
                 ref={containerRef}
                 data-testid="viewer-container"
-                className={`h-full w-full ${
+                // Potree focuses the canvas programmatically on mousedown.
+                onMouseDownCapture={(event) =>
+                    event.currentTarget.setAttribute('data-pointer-focus', '')
+                }
+                onKeyDownCapture={(event) =>
+                    event.currentTarget.removeAttribute('data-pointer-focus')
+                }
+                onBlur={(event) => event.currentTarget.removeAttribute('data-pointer-focus')}
+                className={`viewer-canvas-host h-full w-full ${
                     tools.cursor.isAnnotationPlacing ? '!cursor-pointer' : ''
                 } ${tools.cursor.isKvrInspecting ? '!cursor-help' : ''}`}
             />
