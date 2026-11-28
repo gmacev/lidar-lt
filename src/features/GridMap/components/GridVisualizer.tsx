@@ -62,16 +62,19 @@ export function GridVisualizer() {
         id: 'grid-line',
         type: 'line',
         paint: {
-            'line-color': resolvedTheme === 'light' ? '#855b18' : '#b8842a',
-            'line-width': resolvedTheme === 'light' ? 1.15 : 1,
+            'line-color': resolvedTheme === 'light' ? '#855b18' : '#e4aa36',
+            'line-width':
+                resolvedTheme === 'light'
+                    ? ['interpolate', ['linear'], ['zoom'], 6, 0.85, 10, 1.15]
+                    : 1,
             'line-opacity':
                 resolvedTheme === 'light'
                     ? hasActiveSectorMatch
-                        ? 0.32
-                        : 0.55
+                        ? 0.24
+                        : ['interpolate', ['linear'], ['zoom'], 6, 0.33, 10, 0.55]
                     : hasActiveSectorMatch
-                      ? 0.18
-                      : 0.32,
+                      ? 0.22
+                      : 0.44,
         },
     };
 
@@ -81,7 +84,12 @@ export function GridVisualizer() {
         paint: {
             'line-color': resolvedTheme === 'light' ? '#f7f4ec' : 'rgba(0, 0, 0, 0)',
             'line-width': resolvedTheme === 'light' ? 2.45 : 0,
-            'line-opacity': resolvedTheme === 'light' ? (hasActiveSectorMatch ? 0.34 : 0.68) : 0,
+            'line-opacity':
+                resolvedTheme === 'light'
+                    ? hasActiveSectorMatch
+                        ? 0.2
+                        : ['interpolate', ['linear'], ['zoom'], 6, 0.2, 10, 0.68]
+                    : 0,
         },
     };
 
@@ -174,7 +182,7 @@ export function GridVisualizer() {
                     id="map-background"
                     type="background"
                     paint={{
-                        'background-color': resolvedTheme === 'light' ? '#fdfdfd' : '#131313',
+                        'background-color': resolvedTheme === 'light' ? '#efefef' : '#111111',
                     }}
                 />
                 <Source
@@ -190,7 +198,13 @@ export function GridVisualizer() {
                     <Layer
                         id="geoportal-basemap-layer"
                         type="raster"
-                        paint={{ 'raster-fade-duration': 0 }}
+                        paint={{
+                            'raster-fade-duration': 0,
+                            'raster-saturation': resolvedTheme === 'light' ? 0.34 : 0,
+                            'raster-contrast': resolvedTheme === 'light' ? 0.35 : 0,
+                            // Match the light tile whites to the map background.
+                            'raster-brightness-max': resolvedTheme === 'light' ? 0.74 : 1,
+                        }}
                     />
                 </Source>
                 <Source id={GRID_SOURCE_ID} type="geojson" data={data} promoteId="id">

@@ -40,7 +40,7 @@ test.describe('Geoportal basemap tile mapping', () => {
 
     test('uses the Geoportal-adjusted CSS filter only for dark tiles', () => {
         expect(GEOPORTAL_DARK_TILE_FILTER).toBe(
-            'invert(92%) hue-rotate(180deg) saturate(240%) contrast(106%) brightness(121%)'
+            'invert(92%) hue-rotate(180deg) saturate(285%) contrast(108%) brightness(135%)'
         );
         expect(getGeoportalCanvasFilter('dark')).toBe(GEOPORTAL_DARK_TILE_FILTER);
         expect(getGeoportalCanvasFilter('light')).toBe('none');

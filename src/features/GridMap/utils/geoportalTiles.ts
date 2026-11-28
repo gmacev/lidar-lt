@@ -14,7 +14,7 @@ const GEOPORTAL_NATIVE_TILE_SIZE = 256;
 const DARK_TILE_CACHE_LIMIT = 96;
 const DARK_TILE_JPEG_QUALITY = 0.94;
 export const GEOPORTAL_DARK_TILE_FILTER =
-    'invert(92%) hue-rotate(180deg) saturate(240%) contrast(106%) brightness(121%)';
+    'invert(92%) hue-rotate(180deg) saturate(285%) contrast(108%) brightness(135%)';
 
 interface GeoportalTileCoordinates {
     zoom: number;
