@@ -55695,25 +55695,29 @@
 
 	}
 
-	Utils.screenPass = new function () {
-		this.screenScene = new Scene();
-		this.screenQuad = new Mesh(new PlaneBufferGeometry(2, 2, 1));
-		this.screenQuad.material.depthTest = true;
-		this.screenQuad.material.depthWrite = true;
-		this.screenQuad.material.transparent = true;
-		this.screenScene.add(this.screenQuad);
-		this.camera = new Camera();
-
-		this.render = function (renderer, material, target) {
-			this.screenQuad.material = material;
-
-			if (typeof target === 'undefined') {
-				renderer.render(this.screenScene, this.camera);
-			} else {
-				renderer.render(this.screenScene, this.camera, target);
+	const screenPasses = new WeakMap();
+	Utils.screenPass = {
+		render(renderer, material, target) {
+			let pass = screenPasses.get(renderer);
+			if (!pass) {
+				const scene = new Scene();
+				const quad = new Mesh(new PlaneBufferGeometry(2, 2, 1), material);
+				scene.add(quad);
+				pass = { scene, quad, camera: new Camera() };
+				screenPasses.set(renderer, pass);
 			}
-		};
-	}();
+			pass.quad.material = material;
+			renderer.render(pass.scene, pass.camera, target);
+		},
+
+		dispose(renderer) {
+			const pass = screenPasses.get(renderer);
+			if (pass) {
+				pass.quad.geometry.dispose();
+				screenPasses.delete(renderer);
+			}
+		},
+	};
 
 	class Annotation extends EventDispatcher {
 		constructor(args = {}) {
@@ -56499,6 +56503,8 @@
 			this.items = {};
 			this.elements = 0;
 			this.numPoints = 0;
+			this.numBytes = 0;
+			this.reservedDecodeBytes = 0;
 		}
 
 		size() {
@@ -56518,6 +56524,9 @@
 			if (this.items[node.id] == null) {
 				// add to list
 				item = new LRUItem(node);
+				item.bytes = Potree.isChromiumRuntime && node.geometry
+					? getRetainedPointDataBytes(node)
+					: 0;
 				item.previous = this.last;
 				this.last = item;
 				if (item.previous !== null) {
@@ -56531,6 +56540,7 @@
 					this.first = item;
 				}
 				this.numPoints += node.numPoints;
+				this.numBytes += item.bytes;
 			} else {
 				// update in list
 				item = this.items[node.id];
@@ -56582,6 +56592,7 @@
 				delete this.items[node.id];
 				this.elements--;
 				this.numPoints -= node.numPoints;
+				this.numBytes -= lruItem.bytes;
 			}
 		}
 
@@ -56610,15 +56621,27 @@
 		}
 
 		freeMemory(targetPoints = Potree.pointLoadLimit) {
-			if (this.elements <= 1) {
-				return;
-			}
-
-			while (this.numPoints > targetPoints) {
+			while (this.elements > 1 && (
+				this.numPoints > targetPoints || this.numBytes > CHROMIUM_POINT_CACHE_BYTES
+			)) {
 				let element = this.first;
 				let node = element.node;
 				this.disposeDescendants(node);
 			}
+		}
+
+		reserveDecodeMemory(bytes) {
+			// Allow one large node to decode on its own without opening extra worker slots.
+			if (bytes > CHROMIUM_NODE_DECODE_BYTES
+				|| (this.reservedDecodeBytes > 0 && this.reservedDecodeBytes + bytes > CHROMIUM_PARALLEL_DECODE_BYTES)) {
+				return null;
+			}
+
+			this.reservedDecodeBytes += bytes;
+			return () => {
+				this.reservedDecodeBytes -= bytes;
+				bytes = 0;
+			};
 		}
 
 		clear() {
@@ -62277,10 +62300,14 @@ void main() {
 	};
 
 
+	// Keep transform state for each live cloud without retaining it after a sector switch.
+	const pointcloudTransformVersion = new WeakMap();
+
 	function updateVisibility(pointclouds, camera, renderer) {
 
 		let numVisibleNodes = 0;
 		let numVisiblePoints = 0;
+		const pointBudget = getMemoryLimitedPointBudget(pointclouds);
 
 		let numVisiblePointsInPointclouds = new Map(pointclouds.map(pc => [pc, 0]));
 
@@ -62303,10 +62330,6 @@ void main() {
 
 		// check if pointcloud has been transformed
 		// some code will only be executed if changes have been detected
-		if (!Potree._pointcloudTransformVersion) {
-			Potree._pointcloudTransformVersion = new Map();
-		}
-		let pointcloudTransformVersion = Potree._pointcloudTransformVersion;
 		for (let pointcloud of pointclouds) {
 
 			if (!pointcloud.visible) {
@@ -62353,7 +62376,7 @@ void main() {
 			let maxLevel = pointcloud.maxLevel || Infinity;
 			let level = node.getLevel();
 			let visible = insideFrustum;
-			visible = visible && !(numVisiblePoints + node.getNumPoints() > Potree.pointBudget);
+			visible = visible && !(numVisiblePoints + node.getNumPoints() > pointBudget);
 			visible = visible && !(numVisiblePointsInPointclouds.get(pointcloud) + node.getNumPoints() > pointcloud.pointBudget);
 			visible = visible && level < maxLevel;
 			visible = visible || node.getLevel() <= 2;
@@ -62456,7 +62479,7 @@ void main() {
 				lowestSpacing = Math.min(lowestSpacing, node.geometryNode.spacing);
 			}
 
-			if (numVisiblePoints + node.getNumPoints() > Potree.pointBudget) {
+			if (numVisiblePoints + node.getNumPoints() > pointBudget) {
 				break;
 			}
 
@@ -67542,7 +67565,55 @@ void main() {
 	const MEMORY_RECOVERY_MAX_DELAY = 60 * 1000;
 	const MEMORY_RECOVERY_WORKER_TIMEOUT = 60 * 1000;
 	const CHROMIUM_CONSERVATIVE_BUDGET = 8 * 1000 * 1000;
+	const CHROMIUM_POINT_CACHE_BYTES = 1536 * 1024 * 1024;
+	const CHROMIUM_PARALLEL_DECODE_BYTES = 128 * 1024 * 1024;
+	const CHROMIUM_NODE_DECODE_BYTES = 512 * 1024 * 1024;
 	const WEBGL_CONTEXT_RECOVERY_DELAY = 5 * 1000;
+
+	function estimateDecodedPointBytes(pointAttributes) {
+		// Both 2.0 decoders emit an index and widen some attributes to 32-bit floats.
+		let bytes = 4;
+		for (const attribute of pointAttributes.attributes) {
+			bytes += Math.max(attribute.byteSize, 4);
+		}
+		for (const vector of pointAttributes.vectors) {
+			bytes += vector.attributes.length * 4;
+		}
+		return bytes;
+	}
+
+	function getRetainedPointDataBytes(node) {
+		let attributeBytes = 0;
+		for (const attribute of Object.values(node.geometry.attributes)) {
+			attributeBytes += attribute.array.byteLength;
+		}
+		// Charge CPU and GPU copies, optional classification indices, and node overhead.
+		return 2 * attributeBytes + 8 * node.numPoints + 4096;
+	}
+
+	function getMemoryLimitedPointBudget(pointclouds) {
+		if (!Potree.isChromiumRuntime) {
+			return Potree.pointBudget;
+		}
+		let bytesPerPoint = 0;
+		for (const cloud of pointclouds) {
+			const decoded = cloud.pcoGeometry?.decodedPointBytes;
+			if (decoded) bytesPerPoint = Math.max(bytesPerPoint, 2 * decoded + 8);
+		}
+		// Leave room to load new nodes before evicting old ones from the cache.
+		return bytesPerPoint
+			? Math.min(Potree.pointBudget, Math.floor(CHROMIUM_POINT_CACHE_BYTES * 0.75 / bytesPerPoint))
+			: Potree.pointBudget;
+	}
+
+	function estimateNodeDecodeBytes(node, encoding) {
+		const octree = node.octreeGeometry;
+		const rawStride = octree.pointAttributes.byteSize;
+		const brotli = encoding === "BROTLI";
+		// Brotli can widen encoded position/color and use a 16 MiB sliding window.
+		const encodedBytes = brotli ? node.numPoints * (rawStride + 8) + 16 * 1024 * 1024 : 0;
+		return Number(node.byteSize) + encodedBytes + node.numPoints * octree.decodedPointBytes + 1024 * 1024;
+	}
 
 	function isChromiumRuntime() {
 		if (typeof navigator === "undefined") {
@@ -67917,6 +67988,7 @@ void main() {
 			Potree.numNodesLoading++;
 			let worker = null;
 			let workerPath = null;
+			let releaseDecodeMemory;
 
 			// console.log(node.name, node.numPoints);
 
@@ -67935,6 +68007,19 @@ void main() {
 
 				let { byteOffset, byteSize } = node;
 
+				if (Potree.isChromiumRuntime) {
+					const bytes = estimateNodeDecodeBytes(node, this.metadata.encoding);
+					releaseDecodeMemory = Potree.lru.reserveDecodeMemory(bytes);
+					if (!releaseDecodeMemory) {
+						const tooLarge = bytes > CHROMIUM_NODE_DECODE_BYTES;
+						node.loading = false;
+						node._loadRetryAt = tooLarge ? Infinity : performance.now() + 250;
+						releaseMemoryRecoveryProbe(node, performance.now() + 250);
+						Potree.numNodesLoading--;
+						if (tooLarge) console.warn(`Skipping Potree node ${node.name}: exceeds the decode memory limit.`);
+						return;
+					}
+				}
 
 				let urlOctree = `${this.url}/../octree.bin`;
 
@@ -67961,6 +68046,7 @@ void main() {
 				}
 
 				if (Potree.memoryRecoveryUntil > performance.now()) {
+					releaseDecodeMemory?.();
 					node.loaded = false;
 					node.loading = false;
 					node._loadRetryAt = Potree.memoryRecoveryUntil;
@@ -67984,6 +68070,7 @@ void main() {
 					cancel: function () {
 						workerSettled = true;
 						clearWorkerTimeout();
+						releaseDecodeMemory?.();
 					},
 				});
 
@@ -68055,6 +68142,8 @@ void main() {
 						node.geometry = geometry;
 						node.loaded = true;
 						node.loading = false;
+						if (Potree.isChromiumRuntime) Potree.lru.touch(node);
+						releaseDecodeMemory?.();
 						node._loadFailures = 0;
 						node._loadRetryAt = 0;
 						Potree.numNodesLoading = Math.max(0, Potree.numNodesLoading - 1);
@@ -68081,6 +68170,7 @@ void main() {
 					}
 					workerSettled = true;
 					clearWorkerTimeout();
+					releaseDecodeMemory?.();
 
 					worker.onmessage = null;
 					worker.onerror = null;
@@ -68153,6 +68243,7 @@ void main() {
 
 				worker.postMessage(message, [message.buffer]);
 			} catch (e) {
+				releaseDecodeMemory?.();
 				if (worker) {
 					const activeLoad = Potree.activeNodeWorkers.get(worker);
 					if (activeLoad && activeLoad.cancel) {
@@ -68477,6 +68568,7 @@ void main() {
 			octree.tightBoundingSphere = boundingBox.getBoundingSphere(new Sphere());
 			octree.offset = offset;
 			octree.pointAttributes = OctreeLoader.parseAttributes(metadata.attributes);
+			octree.decodedPointBytes = estimateDecodedPointBytes(octree.pointAttributes);
 			octree.loader = loader;
 
 			let root = new OctreeGeometryNode("r", octree, boundingBox);
@@ -82691,21 +82783,28 @@ ENDSEC
 				this.domElement.tabIndex = 2222;
 			}
 
-			this.domElement.addEventListener('contextmenu', (event) => { event.preventDefault(); }, false);
-			this.domElement.addEventListener('pointerdown', this.onPointerDown.bind(this), false);
-			this.domElement.addEventListener('click', this.onMouseClick.bind(this), false);
-			this.domElement.addEventListener('mousedown', this.onMouseDown.bind(this), false);
-			this.domElement.addEventListener('mouseup', this.onMouseUp.bind(this), false);
-			this.domElement.addEventListener('mousemove', this.onMouseMove.bind(this), false);
-			this.domElement.addEventListener('wheel', this.onMouseWheel.bind(this), { passive: false });
-			this.domElement.addEventListener('dblclick', this.onDoubleClick.bind(this));
-			this.domElement.addEventListener('keydown', this.onKeyDown.bind(this));
-			this.domElement.addEventListener('keyup', this.onKeyUp.bind(this));
+			this.listenerController = new AbortController();
+			const options = { signal: this.listenerController.signal };
+			const activeOptions = { ...options, passive: false };
+			this.domElement.addEventListener('contextmenu', (event) => { event.preventDefault(); }, options);
+			this.domElement.addEventListener('pointerdown', this.onPointerDown.bind(this), options);
+			this.domElement.addEventListener('click', this.onMouseClick.bind(this), options);
+			this.domElement.addEventListener('mousedown', this.onMouseDown.bind(this), options);
+			this.domElement.addEventListener('mouseup', this.onMouseUp.bind(this), options);
+			this.domElement.addEventListener('mousemove', this.onMouseMove.bind(this), options);
+			this.domElement.addEventListener('wheel', this.onMouseWheel.bind(this), activeOptions);
+			this.domElement.addEventListener('dblclick', this.onDoubleClick.bind(this), options);
+			this.domElement.addEventListener('keydown', this.onKeyDown.bind(this), options);
+			this.domElement.addEventListener('keyup', this.onKeyUp.bind(this), options);
 			this.domElement.style.touchAction = 'none';
-			this.domElement.addEventListener('touchstart', this.onTouchStart.bind(this), { passive: false });
-			this.domElement.addEventListener('touchend', this.onTouchEnd.bind(this), { passive: false });
-			this.domElement.addEventListener('touchcancel', this.onTouchCancel.bind(this), { passive: false });
-			this.domElement.addEventListener('touchmove', this.onTouchMove.bind(this), { passive: false });
+			this.domElement.addEventListener('touchstart', this.onTouchStart.bind(this), activeOptions);
+			this.domElement.addEventListener('touchend', this.onTouchEnd.bind(this), activeOptions);
+			this.domElement.addEventListener('touchcancel', this.onTouchCancel.bind(this), activeOptions);
+			this.domElement.addEventListener('touchmove', this.onTouchMove.bind(this), activeOptions);
+		}
+
+		dispose() {
+			this.listenerController.abort();
 		}
 
 		addInputListener(listener) {
@@ -84978,23 +85077,28 @@ ENDSEC
 
 			this.screenOrientation = window.orientation || 0;
 
-			let deviceOrientationChange = e => {
+			this.onDeviceOrientationChange = e => {
 				this.deviceOrientation = e;
 			};
 
-			let screenOrientationChange = e => {
+			this.onScreenOrientationChange = () => {
 				this.screenOrientation = window.orientation || 0;
 			};
 
 			if ('ondeviceorientationabsolute' in window) {
-				window.addEventListener('deviceorientationabsolute', deviceOrientationChange);
+				window.addEventListener('deviceorientationabsolute', this.onDeviceOrientationChange);
 			} else if ('ondeviceorientation' in window) {
-				window.addEventListener('deviceorientation', deviceOrientationChange);
+				window.addEventListener('deviceorientation', this.onDeviceOrientationChange);
 			} else {
 				console.warn("No device orientation found.");
 			}
-			// window.addEventListener('deviceorientation', deviceOrientationChange);
-			window.addEventListener('orientationchange', screenOrientationChange);
+			window.addEventListener('orientationchange', this.onScreenOrientationChange);
+		}
+
+		dispose() {
+			window.removeEventListener('deviceorientationabsolute', this.onDeviceOrientationChange);
+			window.removeEventListener('deviceorientation', this.onDeviceOrientationChange);
+			window.removeEventListener('orientationchange', this.onScreenOrientationChange);
 		}
 
 		setScene(scene) {
@@ -90779,6 +90883,9 @@ ENDSEC
 			}
 
 			this._disposed = true;
+			this._dragDropController?.abort();
+			this.inputHandler?.dispose();
+			this.deviceControls?.dispose();
 			if (this.pRenderer) this.pRenderer.disableClassificationIndices();
 			this.renderer.setAnimationLoop(null);
 
@@ -90790,6 +90897,7 @@ ENDSEC
 				canvas.removeEventListener("webglcontextrestored", this._onWebGLContextRestored, false);
 			}
 
+			Utils.screenPass.dispose(this.renderer);
 			this.renderer.dispose();
 			this.renderer.forceContextLoss();
 			Potree.webglContextLost = false;
@@ -91888,9 +91996,12 @@ ENDSEC
 			};
 
 
-			$("body")[0].addEventListener("dragenter", allowDrag);
-			$("body")[0].addEventListener("dragover", allowDrag);
-			$("body")[0].addEventListener("drop", dropHandler);
+			this._dragDropController?.abort();
+			this._dragDropController = new AbortController();
+			const options = { signal: this._dragDropController.signal };
+			document.body.addEventListener("dragenter", allowDrag, options);
+			document.body.addEventListener("dragover", allowDrag, options);
+			document.body.addEventListener("drop", dropHandler, options);
 		}
 
 		initThree() {
