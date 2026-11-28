@@ -67628,17 +67628,13 @@ void main() {
 		return /(?:Chrome|Chromium|Edg|OPR)\//.test(navigator.userAgent || "");
 	}
 
-	function useConservativeChromiumLoading() {
+	function useConservativeChromiumCache() {
 		return Potree.isChromiumRuntime
 			&& Potree.pointBudget >= CHROMIUM_CONSERVATIVE_BUDGET;
 	}
 
 	function getMaxNodesLoading() {
-		if (Potree.memoryPressure || useConservativeChromiumLoading()) {
-			return 1;
-		}
-
-		return Potree.isChromiumRuntime ? 2 : Potree.maxNodesLoading;
+		return Potree.memoryPressure ? 1 : Potree.maxNodesLoading;
 	}
 
 	function isMemoryAllocationFailure(error) {
@@ -92233,7 +92229,7 @@ ENDSEC
 			const camera = scene.getActiveCamera();
 			const visiblePointClouds = this.scene.pointclouds.filter(pc => pc.visible);
 
-			let cacheHeadroom = Potree.memoryPressure || useConservativeChromiumLoading()
+			let cacheHeadroom = Potree.memoryPressure || useConservativeChromiumCache()
 				? 0
 				: Math.min(Potree.pointBudget * 0.5, 10 * 1000 * 1000);
 			Potree.pointLoadLimit = Potree.pointBudget + cacheHeadroom;
