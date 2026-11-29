@@ -51,8 +51,12 @@ test('renders sectors as genuine links with canonical viewer URLs', async ({ pag
 });
 
 test('leaves middle, Ctrl, and Cmd clicks to the browser', async ({ page }) => {
-    const sectorLink = page.locator('[data-sector-id="76_32"] path');
-    const results = await sectorLink.evaluate((element) => {
+    const selector = '[data-sector-id="76_32"] path';
+    await page.locator(selector).waitFor({ state: 'attached' });
+    const results = await page.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error('Expected an attached sector path');
+
         let openCalls = 0;
         const originalOpen = window.open.bind(window);
         window.open = () => {
@@ -90,7 +94,7 @@ test('leaves middle, Ctrl, and Cmd clicks to the browser', async ({ page }) => {
         } finally {
             window.open = originalOpen;
         }
-    });
+    }, selector);
 
     expect(results).toEqual({ defaultPrevented: [false, false, false], openCalls: 0 });
     await expect(page).toHaveURL('/');
@@ -114,6 +118,29 @@ test('opens a focused sector with Enter', async ({ page }) => {
     await expect(link).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/viewer\/76_32\?sectorName=/);
+});
+
+test('keeps nearby links through zoom and restores distant links at the overview', async ({
+    page,
+}) => {
+    const localPath = page.locator('[data-sector-id="76_32"] path');
+    const distantLink = page.locator('[data-sector-id="49_51"]');
+    await expect(distantLink).toHaveCount(1);
+    const distantHref = await distantLink.getAttribute('href');
+    await expectSectorUnderPointer(page, localPath);
+
+    for (let i = 0; i < 4; i++) {
+        await page.mouse.wheel(0, -900);
+        // Deliver separate wheel ticks rather than one coalesced wheel event.
+        await page.waitForTimeout(65);
+    }
+
+    await expect(distantLink).toHaveCount(0);
+    await localPath.hover();
+
+    await page.getByRole('button', { name: /reset to the initial view/i }).click();
+    await expect(distantLink).toHaveAttribute('href', distantHref ?? '');
+    await localPath.hover();
 });
 
 test('preserves map drag and wheel interactions through the link layer', async ({ page }) => {
