@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from '@tanstack/react-router';
 import { useMap } from '@vis.gl/react-maplibre';
 import { useTranslation } from 'react-i18next';
+import { LngLatBounds, MercatorCoordinate, type Map as MapLibreMap } from 'maplibre-gl';
 import type { FeatureCollection, Polygon, Position } from 'geojson';
 
 interface GridSectorProperties {
@@ -16,6 +17,20 @@ interface GridSectorLinksProps {
     data: GridSectorCollection;
 }
 
+// Keep SVG coordinates local to Lithuania and precise at the maximum map zoom.
+const MERCATOR_ORIGIN = MercatorCoordinate.fromLngLat([24, 55]);
+const SVG_WORLD_SIZE = 2 ** 20;
+const REFERENCE_STEP = 8192;
+const X_REFERENCE = new MercatorCoordinate(
+    MERCATOR_ORIGIN.x + REFERENCE_STEP / SVG_WORLD_SIZE,
+    MERCATOR_ORIGIN.y
+).toLngLat();
+const Y_REFERENCE = new MercatorCoordinate(
+    MERCATOR_ORIGIN.x,
+    MERCATOR_ORIGIN.y + REFERENCE_STEP / SVG_WORLD_SIZE
+).toLngLat();
+const ORIGIN_REFERENCE = MERCATOR_ORIGIN.toLngLat();
+
 function projectRing(
     ring: Position[],
     project: (coordinates: [number, number]) => { x: number; y: number }
@@ -26,49 +41,126 @@ function projectRing(
         if (longitude === undefined || latitude === undefined) return [];
 
         const point = project([longitude, latitude]);
-        return [`${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`];
+        return [`${index === 0 ? 'M' : 'L'}${point.x.toFixed(3)} ${point.y.toFixed(3)}`];
     });
 
     return commands.length >= 3 ? `${commands.join(' ')} Z` : '';
+}
+
+function projectPolygon(rings: Position[][], project: Parameters<typeof projectRing>[1]) {
+    return rings
+        .map((ring) => projectRing(ring, project))
+        .filter(Boolean)
+        .join(' ');
+}
+
+function prepareSectors(data: GridSectorCollection) {
+    return data.features.map(({ geometry: { coordinates }, properties }) => {
+        const bounds = new LngLatBounds();
+        const path = projectPolygon(coordinates, (position) => {
+            bounds.extend(position);
+            const point = MercatorCoordinate.fromLngLat(position);
+            return {
+                x: (point.x - MERCATOR_ORIGIN.x) * SVG_WORLD_SIZE,
+                y: (point.y - MERCATOR_ORIGIN.y) * SVG_WORLD_SIZE,
+            };
+        });
+
+        return { ...properties, coordinates, bounds, path };
+    });
+}
+
+function getFlatMapTransform(map: MapLibreMap) {
+    const origin = map.project(ORIGIN_REFERENCE);
+    const x = map.project(X_REFERENCE).sub(origin).div(REFERENCE_STEP);
+    const y = map.project(Y_REFERENCE).sub(origin).div(REFERENCE_STEP);
+    return `matrix(${x.x} ${x.y} ${y.x} ${y.y} ${origin.x} ${origin.y})`;
+}
+
+function SectorLinks({ sectors }: { sectors: ReturnType<typeof prepareSectors> }) {
+    const { t } = useTranslation();
+
+    return sectors.map(({ id, name, path }) => {
+        const cellId = id.replaceAll('/', '_');
+        return (
+            <Link
+                key={id}
+                to="/viewer/$cellId"
+                params={{ cellId }}
+                search={{ sectorName: name ?? undefined }}
+                preload={false}
+                draggable={false}
+                data-sector-id={cellId}
+                aria-label={t('grid.openSector', { name: name ?? t('grid.unknownSector'), id })}
+                style={{ cursor: 'pointer' }}
+            >
+                <path
+                    d={path}
+                    fill="transparent"
+                    fillRule="evenodd"
+                    style={{ pointerEvents: 'fill' }}
+                />
+            </Link>
+        );
+    });
 }
 
 /**
  * Provides genuine browser links for WebGL-rendered sectors.
  *
  * The SVG is portaled into MapLibre's canvas container so pointer gestures still
- * bubble through MapLibre's supported interaction surface. It is hidden while
- * the camera moves, then projected once at rest instead of rebuilding thousands
- * of paths on every animation frame.
+ * bubble through MapLibre's supported interaction surface. At rest, a single
+ * transform aligns the cached Mercator paths with the flat map.
  */
 export function GridSectorLinks({ data }: GridSectorLinksProps) {
-    const { t } = useTranslation();
     const { current: mapRef } = useMap();
     const map = mapRef?.getMap();
     const svgRef = useRef<SVGSVGElement>(null);
-    const [projectionRevision, refreshProjection] = useReducer((revision) => revision + 1, 0);
+    const groupRef = useRef<SVGGElement>(null);
+    const usesScreenPaths = useRef(false);
+    const sectors = prepareSectors(data);
 
-    const sectors = map
-        ? data.features.map((feature) => ({
-              id: feature.properties.id,
-              name: feature.properties.name,
-              path: feature.geometry.coordinates
-                  .map((ring) => projectRing(ring, (coordinates) => map.project(coordinates)))
-                  .filter(Boolean)
-                  .join(' '),
-          }))
-        : [];
+    useLayoutEffect(() => {
+        const svg = svgRef.current;
+        const group = groupRef.current;
+        if (!map || !svg || !group) return;
 
-    useEffect(() => {
-        if (!map) return;
+        const restoreFlatPaths = () => {
+            if (!usesScreenPaths.current) return;
 
-        let animationFrame: number | undefined;
+            group.querySelectorAll('path').forEach((path, index) => {
+                path.setAttribute('d', sectors[index].path);
+            });
+            usesScreenPaths.current = false;
+        };
         const hideOverlay = () => {
-            if (svgRef.current) svgRef.current.style.visibility = 'hidden';
+            svg.style.visibility = 'hidden';
         };
         const updateOverlay = () => {
-            hideOverlay();
-            if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
-            animationFrame = requestAnimationFrame(refreshProjection);
+            if (map.isMoving()) {
+                hideOverlay();
+                return;
+            }
+
+            if (map.getPitch() === 0) {
+                restoreFlatPaths();
+                group.setAttribute('transform', getFlatMapTransform(map));
+            } else {
+                // Perspective requires screen-space paths. Keep the anchors and
+                // reproject geometry only for sectors that can be on screen.
+                group.removeAttribute('transform');
+                usesScreenPaths.current = true;
+                const bounds = map.getBounds();
+                group.querySelectorAll('path').forEach((path, index) => {
+                    const sector = sectors[index];
+                    const nextPath = bounds.intersects(sector.bounds)
+                        ? projectPolygon(sector.coordinates, (position) => map.project(position))
+                        : '';
+                    if (path.getAttribute('d') !== nextPath) path.setAttribute('d', nextPath);
+                });
+            }
+
+            svg.style.visibility = 'visible';
         };
 
         map.on('movestart', hideOverlay);
@@ -78,19 +170,14 @@ export function GridSectorLinks({ data }: GridSectorLinksProps) {
         updateOverlay();
 
         return () => {
-            if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
             map.off('movestart', hideOverlay);
             map.off('moveend', updateOverlay);
             map.off('resize', updateOverlay);
             map.off('load', updateOverlay);
         };
-    }, [map]);
+    }, [map, sectors]);
 
     useLayoutEffect(() => {
-        if (svgRef.current) svgRef.current.style.visibility = 'visible';
-    }, [projectionRevision]);
-
-    useEffect(() => {
         const svg = svgRef.current;
         if (!svg) return;
 
@@ -110,7 +197,6 @@ export function GridSectorLinks({ data }: GridSectorLinksProps) {
 
     if (!map) return null;
 
-    const canvas = map.getCanvas();
     const canvasContainer = map.getCanvasContainer();
 
     return createPortal(
@@ -119,8 +205,6 @@ export function GridSectorLinks({ data }: GridSectorLinksProps) {
             data-testid="grid-sector-links"
             width="100%"
             height="100%"
-            viewBox={`0 0 ${canvas.clientWidth} ${canvas.clientHeight}`}
-            preserveAspectRatio="none"
             style={{
                 position: 'absolute',
                 inset: 0,
@@ -128,32 +212,9 @@ export function GridSectorLinks({ data }: GridSectorLinksProps) {
                 pointerEvents: 'none',
             }}
         >
-            {sectors.map(({ id, name, path }) => {
-                const cellId = id.replaceAll('/', '_');
-                return (
-                    <Link
-                        key={id}
-                        to="/viewer/$cellId"
-                        params={{ cellId }}
-                        search={{ sectorName: name ?? undefined }}
-                        preload={false}
-                        draggable={false}
-                        data-sector-id={cellId}
-                        aria-label={t('grid.openSector', {
-                            name: name ?? t('grid.unknownSector'),
-                            id,
-                        })}
-                        style={{ cursor: 'pointer' }}
-                    >
-                        <path
-                            d={path}
-                            fill="transparent"
-                            fillRule="evenodd"
-                            style={{ pointerEvents: 'fill' }}
-                        />
-                    </Link>
-                );
-            })}
+            <g ref={groupRef}>
+                <SectorLinks sectors={sectors} />
+            </g>
         </svg>,
         canvasContainer
     );

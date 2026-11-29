@@ -1,4 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+async function expectSectorUnderPointer(page: Page, path: Locator) {
+    const label = page.getByText('SECTOR ID: 76/32', { exact: true });
+    await page.mouse.move(0, 0);
+    await expect(label).toBeHidden();
+    // The SVG links can mount before MapLibre's worker has rendered the grid.
+    await expect(async () => {
+        await page.mouse.move(0, 0);
+        await path.hover({ timeout: 1000 });
+        await expect(label).toBeVisible({ timeout: 300 });
+    }).toPass({ timeout: 10000 });
+}
 
 test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
@@ -96,9 +108,17 @@ test('keeps ordinary clicks as client-side navigation', async ({ page }) => {
     );
 });
 
+test('opens a focused sector with Enter', async ({ page }) => {
+    const link = page.getByRole('link', { name: /Open sector .+, 76\/32/ });
+    await link.focus();
+    await expect(link).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/viewer\/76_32\?sectorName=/);
+});
+
 test('preserves map drag and wheel interactions through the link layer', async ({ page }) => {
     const sectorPath = page.locator('[data-sector-id="76_32"] path');
-    const initialPath = await sectorPath.getAttribute('d');
+    await expectSectorUnderPointer(page, sectorPath);
     const box = await sectorPath.boundingBox();
     if (!box) throw new Error('Expected the test sector to be visible');
 
@@ -110,11 +130,43 @@ test('preserves map drag and wheel interactions through the link layer', async (
     await page.mouse.up();
 
     await expect(page).toHaveURL('/');
-    await expect.poll(() => sectorPath.getAttribute('d')).not.toBe(initialPath);
+    await expectSectorUnderPointer(page, sectorPath);
+    const draggedBox = await sectorPath.boundingBox();
+    expect(draggedBox?.x).toBeGreaterThan(box.x + 20);
 
-    const draggedPath = await sectorPath.getAttribute('d');
-    await sectorPath.hover();
     await page.mouse.wheel(0, -300);
-    await expect.poll(() => sectorPath.getAttribute('d')).not.toBe(draggedPath);
+    await expect
+        .poll(async () => (await sectorPath.boundingBox())?.width ?? 0)
+        .toBeGreaterThan((draggedBox?.width ?? 0) + 1);
+    await expectSectorUnderPointer(page, sectorPath);
     await expect(page).toHaveURL('/');
+});
+
+test('keeps link hit targets aligned when the map tilts and resets', async ({ page }) => {
+    const sectorPath = page.locator('[data-sector-id="76_32"] path');
+    await expectSectorUnderPointer(page, sectorPath);
+    const initialBox = await sectorPath.boundingBox();
+    const canvas = await page.locator('.maplibregl-canvas').boundingBox();
+    if (!initialBox || !canvas) throw new Error('Expected the map and sector to be visible');
+
+    const x = canvas.x + canvas.width / 2;
+    const y = canvas.y + canvas.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(x, y - 60, { steps: 8 });
+    await page.mouse.up({ button: 'right' });
+
+    await expect
+        .poll(async () => {
+            const box = await sectorPath.boundingBox();
+            return box !== null && Math.abs(box.y - initialBox.y) > 2;
+        })
+        .toBe(true);
+    await expectSectorUnderPointer(page, sectorPath);
+
+    await page.getByRole('button', { name: /reset to the initial view/i }).click();
+    await expect.poll(async () => (await sectorPath.boundingBox())?.y).toBeCloseTo(initialBox.y, 0);
+    await expectSectorUnderPointer(page, sectorPath);
+    await sectorPath.click();
+    await expect(page).toHaveURL(/\/viewer\/76_32\?sectorName=/);
 });
