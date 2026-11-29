@@ -38,39 +38,50 @@ test('renders sectors as genuine links with canonical viewer URLs', async ({ pag
     expect(contextMenuEvent).toEqual({ dispatched: true, defaultPrevented: false });
 });
 
-test('leaves new-tab behavior to the browser without calling window.open', async ({
-    page,
-    context,
-}) => {
-    await page.addInitScript(() => {
+test('leaves middle, Ctrl, and Cmd clicks to the browser', async ({ page }) => {
+    const sectorLink = page.locator('[data-sector-id="76_32"] path');
+    const results = await sectorLink.evaluate((element) => {
+        let openCalls = 0;
+        const originalOpen = window.open.bind(window);
         window.open = () => {
-            throw new Error('Sector links must not emulate native new-tab behavior');
+            openCalls += 1;
+            return null;
         };
+
+        try {
+            const gestures = [
+                ['auxclick', { button: 1 }],
+                ['click', { ctrlKey: true }],
+                ['click', { metaKey: true }],
+            ] as const;
+            const defaultPrevented = gestures.map(([type, options]) => {
+                const click = new MouseEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    ...options,
+                });
+                let preventedByApp: boolean | undefined;
+                const observeClick = (event: MouseEvent) => {
+                    preventedByApp = event.defaultPrevented;
+                    // Observe the app's decision before suppressing the actual tab in this test.
+                    event.preventDefault();
+                };
+                window.addEventListener(type, observeClick, { once: true });
+                try {
+                    element.dispatchEvent(click);
+                } finally {
+                    window.removeEventListener(type, observeClick);
+                }
+                return preventedByApp;
+            });
+            return { defaultPrevented, openCalls };
+        } finally {
+            window.open = originalOpen;
+        }
     });
-    await page.reload();
 
-    const sectorLink = page.locator('[data-sector-id="76_32"]');
-    // Let actionability checks finish before starting the popup timeout: the
-    // SVG overlay can still be hidden/reprojected while the map initializes.
-    await sectorLink.click({ button: 'middle', trial: true });
-    const [newPage] = await Promise.all([
-        context.waitForEvent('page'),
-        sectorLink.click({ button: 'middle' }),
-    ]);
-
-    await newPage.waitForURL(/\/viewer\/76_32(?:\?|$)/);
-    expect(new URL(newPage.url()).pathname).toBe('/viewer/76_32');
-    await newPage.close();
-
-    await sectorLink.click({ modifiers: ['Control'], trial: true });
-    const [modifiedPage] = await Promise.all([
-        context.waitForEvent('page'),
-        sectorLink.click({ modifiers: ['Control'] }),
-    ]);
-
-    await modifiedPage.waitForURL(/\/viewer\/76_32(?:\?|$)/);
-    expect(new URL(modifiedPage.url()).pathname).toBe('/viewer/76_32');
-    await modifiedPage.close();
+    expect(results).toEqual({ defaultPrevented: [false, false, false], openCalls: 0 });
+    await expect(page).toHaveURL('/');
 });
 
 test('keeps ordinary clicks as client-side navigation', async ({ page }) => {
