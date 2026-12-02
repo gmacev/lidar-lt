@@ -14,6 +14,7 @@ import {
     GEOPORTAL_MAX_MAP_ZOOM,
     GEOPORTAL_MIN_MAP_ZOOM,
     GEOPORTAL_LOGICAL_TILE_SIZE,
+    getDarkMapBackgroundColor,
     getGeoportalTileTemplate,
 } from '@/features/GridMap/utils/geoportalTiles';
 
@@ -182,7 +183,9 @@ export function GridVisualizer() {
                     id="map-background"
                     type="background"
                     paint={{
-                        'background-color': resolvedTheme === 'light' ? '#efefef' : '#111111',
+                        // The light raster paint maps the tiles' #fdfdfd background to #ededed.
+                        'background-color':
+                            resolvedTheme === 'light' ? '#ededed' : getDarkMapBackgroundColor(),
                     }}
                 />
                 <Source
@@ -202,7 +205,6 @@ export function GridVisualizer() {
                             'raster-fade-duration': 0,
                             'raster-saturation': resolvedTheme === 'light' ? 0.34 : 0,
                             'raster-contrast': resolvedTheme === 'light' ? 0.35 : 0,
-                            // Match the light tile whites to the map background.
                             'raster-brightness-max': resolvedTheme === 'light' ? 0.74 : 1,
                         }}
                     />

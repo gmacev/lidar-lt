@@ -13,6 +13,7 @@ const GEOPORTAL_NATIVE_TILE_SIZE = 256;
 
 const DARK_TILE_CACHE_LIMIT = 96;
 const DARK_TILE_JPEG_QUALITY = 0.94;
+const GEOPORTAL_EMPTY_TILE_COLOR = '#fdfdfd';
 export const GEOPORTAL_DARK_TILE_FILTER =
     'invert(92%) hue-rotate(180deg) saturate(285%) contrast(108%) brightness(135%)';
 
@@ -30,6 +31,7 @@ interface DecodedTile {
 }
 
 const darkTileCache = new Map<string, ArrayBuffer>();
+let darkBackgroundColor: string | undefined;
 let protocolRegistered = false;
 
 export function buildGeoportalTileUrls({ zoom, x, y }: GeoportalTileCoordinates): string[] | null {
@@ -69,6 +71,27 @@ export function getGeoportalTileTemplate(theme: GeoportalTheme): string {
 
 export function getGeoportalCanvasFilter(theme: GeoportalTheme): string {
     return theme === 'dark' ? GEOPORTAL_DARK_TILE_FILTER : 'none';
+}
+
+export function getDarkMapBackgroundColor(): string {
+    if (darkBackgroundColor !== undefined) return darkBackgroundColor;
+
+    const source = document.createElement('canvas');
+    source.width = source.height = 1;
+    const sourceContext = source.getContext('2d');
+    const target = document.createElement('canvas');
+    target.width = target.height = 1;
+    const targetContext = target.getContext('2d');
+    if (!sourceContext || !targetContext) return '#111111';
+
+    // Canvas filter rounding varies by browser. Sample the same filter used on the tiles.
+    sourceContext.fillStyle = GEOPORTAL_EMPTY_TILE_COLOR;
+    sourceContext.fillRect(0, 0, 1, 1);
+    targetContext.filter = getGeoportalCanvasFilter('dark');
+    targetContext.drawImage(source, 0, 0);
+    const [red, green, blue] = targetContext.getImageData(0, 0, 1, 1).data;
+    darkBackgroundColor = `rgb(${red}, ${green}, ${blue})`;
+    return darkBackgroundColor;
 }
 
 export function registerGeoportalProtocol(): void {
