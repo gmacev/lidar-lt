@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import type { FeatureCollection, Geometry, Position } from 'geojson';
 import {
     lks94ToWgs84,
@@ -118,21 +118,16 @@ function computeMatchedIds(searchQuery: string, data: FeatureCollection | undefi
 }
 
 export function useGridSearch(data: FeatureCollection | undefined) {
-    const [searchState, setSearchState] = useState(() => ({
-        searchQuery: '',
-        matchedIds: computeMatchedIds('', data),
-    }));
-
-    const setSearchQuery = (query: string) => {
-        setSearchState({
-            searchQuery: query,
-            matchedIds: computeMatchedIds(query, data),
-        });
-    };
+    const [searchQuery, setSearchQuery] = useState('');
+    // Keep coordinate and sector ID input immediate, including numeric prefixes.
+    const deferSearch = /[^\d.,+/_\s-]/.test(searchQuery) && !isCoordinateSearchQuery(searchQuery);
+    const deferredQuery = useDeferredValue(deferSearch ? searchQuery : '');
+    const resultQuery = deferSearch ? deferredQuery : searchQuery;
 
     return {
-        searchQuery: searchState.searchQuery,
+        searchQuery,
         setSearchQuery,
-        matchedIds: searchState.matchedIds,
+        resultQuery,
+        matchedIds: computeMatchedIds(resultQuery, data),
     };
 }

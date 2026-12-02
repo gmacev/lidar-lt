@@ -21,18 +21,18 @@ export function useLithuaniaGrid(mapStyleKey: string) {
     // Search Logic
     const localSearch = useGridSearch(data);
     const isDirectGridSearch =
-        isCoordinateSearchQuery(localSearch.searchQuery) ||
-        isGridIdSearchQuery(localSearch.searchQuery);
-    const geographicSearch = useGeographicSearch(localSearch.searchQuery, !isDirectGridSearch);
-    const searchMatchedIds = new Set(localSearch.matchedIds);
-    geographicSearch.matchedIds.forEach((id) => searchMatchedIds.add(id));
+        isCoordinateSearchQuery(localSearch.resultQuery) ||
+        isGridIdSearchQuery(localSearch.resultQuery);
+    const geographicSearch = useGeographicSearch(localSearch.resultQuery, !isDirectGridSearch);
+    const searchMatchedIds = geographicSearch.matchedIds.size
+        ? new Set([...localSearch.matchedIds, ...geographicSearch.matchedIds])
+        : localSearch.matchedIds;
     const [highlightedAnnotationSectorId, setHighlightedAnnotationSectorId] = useState<
         string | null
     >(null);
-    const renderedMatchedIds = new Set(searchMatchedIds);
-    if (highlightedAnnotationSectorId) {
-        renderedMatchedIds.add(highlightedAnnotationSectorId.replace(/_/g, '/'));
-    }
+    const renderedMatchedIds = highlightedAnnotationSectorId
+        ? new Set([...searchMatchedIds, highlightedAnnotationSectorId.replace(/_/g, '/')])
+        : searchMatchedIds;
 
     // Map Interaction State
     const [tooltip, setTooltip] = useState<TooltipData | null>(null);
@@ -161,7 +161,10 @@ export function useLithuaniaGrid(mapStyleKey: string) {
             query: localSearch.searchQuery,
             setQuery: localSearch.setSearchQuery,
             matchedIds: searchMatchedIds,
-            status: geographicSearch.status,
+            status:
+                localSearch.searchQuery !== localSearch.resultQuery
+                    ? ('loading' as const)
+                    : geographicSearch.status,
         },
         annotationHighlight: {
             sectorId: highlightedAnnotationSectorId,
