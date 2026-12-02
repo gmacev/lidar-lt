@@ -197,7 +197,7 @@ function calculateLocalRelief(
         distance + LOCAL_RELIEF_SEARCH_RADIUS_METERS
     );
 
-    let baseline: number | null = null;
+    let baseline: number | null;
     if (left && right) {
         const span = right.distance - left.distance;
         if (Math.abs(span) <= Number.EPSILON) {

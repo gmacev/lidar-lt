@@ -24,6 +24,8 @@ An interactive web application for exploring Lithuania's LiDAR point cloud data 
 
 ## Getting Started
 
+Use Node.js 22.13 or later in the 22.x series, or Node.js 24 and above.
+
 ```bash
 # Install dependencies
 npm install

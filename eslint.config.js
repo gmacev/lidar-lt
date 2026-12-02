@@ -3,7 +3,7 @@ import globals from 'globals';
 import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 import reactCompiler from 'eslint-plugin-react-compiler';
-import reactNoManualMemo from 'eslint-plugin-react-no-manual-memo';
+import noManualMemo from './scripts/eslint/no-manual-memo.js';
 import tseslint from 'typescript-eslint';
 import eslintPluginPrettier from 'eslint-plugin-prettier/recommended';
 import { defineConfig, globalIgnores } from 'eslint/config';
@@ -29,7 +29,7 @@ export default defineConfig([
         },
         plugins: {
             'react-compiler': reactCompiler,
-            'react-no-manual-memo': reactNoManualMemo,
+            'react-no-manual-memo': { rules: { 'no-manual-memo': noManualMemo } },
         },
         rules: {
             'react-compiler/react-compiler': 'error',
@@ -37,8 +37,7 @@ export default defineConfig([
             '@typescript-eslint/no-explicit-any': 'error',
             'spaced-comment': ['error', 'always', { markers: ['*'] }],
             // React Compiler handles memoization automatically - flag manual usage
-            'react-no-manual-memo/no-component-memo': 'warn',
-            'react-no-manual-memo/no-hook-memo': 'warn',
+            'react-no-manual-memo/no-manual-memo': 'warn',
         },
     },
     {
